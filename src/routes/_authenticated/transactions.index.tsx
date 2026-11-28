@@ -89,6 +89,7 @@ function Transactions() {
                 "Account Transfer",
                 "Plan Fee",
                 "Interest",
+                "Cashback Payout",
               ]}
               labels={{ "P2P Sent": "RenPay Sent", "P2P Received": "RenPay Received" }}
             />
@@ -96,7 +97,7 @@ function Transactions() {
               label="Status"
               value={status}
               onChange={setStatus}
-              options={["Pending", "Completed", "Failed"]}
+              options={["Pending", "Completed", "Failed", "Canceled"]}
             />
             <FilterSelect
               label="Account"
