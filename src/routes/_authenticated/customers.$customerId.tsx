@@ -900,7 +900,7 @@ export function MembershipPanel({ customerId }: { customerId: string }) {
                 description={
                   target === "Plus"
                     ? "Renda Plus is CAD $9.96/month, charged to Smart Spend immediately. If the fee cannot be collected, the upgrade does not go ahead and the customer stays on Everyday. A physical card selection will be required if none exists."
-                    : "Downgrading removes the monthly fee. Physical cards are canceled and open card orders are closed, because Everyday is virtual-only."
+                    : "Downgrading removes the monthly fee. A physical card that has already been issued is not affected: it stays active and keeps working on Everyday."
                 }
                 reasonLabel="Note (reason for change)"
                 minReason={5}
@@ -1038,9 +1038,9 @@ export function MembershipPanel({ customerId }: { customerId: string }) {
           <div className="mt-4">
             <SimulatedNote>
               Plus fee unpaid since {fmtDate(sub.billingOutstandingSince)}. The plan stays on Plus
-              while retries run every {db.settings.planRetryIntervalDays} days. If the fee is still
-              unpaid at the new billing date ({fmtDate(sub.nextBillingDate)}), the plan downgrades
-              to Everyday. Record renewal attempts from Plans &amp; Subscriptions.
+              while the billing system runs its retries. If the fee is still unpaid at the new
+              billing date ({fmtDate(sub.nextBillingDate)}), the plan downgrades to Everyday. Record
+              renewal attempts from Plans &amp; Subscriptions.
             </SimulatedNote>
           </div>
         )}

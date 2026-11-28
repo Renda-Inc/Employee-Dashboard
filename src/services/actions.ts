@@ -1857,45 +1857,12 @@ function collectPlanFee(d: DB, customerId: string) {
   });
 }
 
-/** Cancels a customer's physical cards and open card orders: the side
- * effect of any move to Everyday, which is virtual-only. Shared by the
- * manual plan change and the non-payment downgrade so a downgrade can
- * never leave a live physical card behind on an Everyday plan.
- * Returns how many of each were canceled. */
-function cancelPhysicalCardsAndOrders(
-  d: DB,
-  customerId: string,
-  cardNote: string,
-  orderNote: string,
-): { cardsCanceled: number; ordersCanceled: number } {
-  let cardsCanceled = 0;
-  for (const card of d.cards) {
-    if (
-      card.customerId === customerId &&
-      card.cardType === "Physical" &&
-      card.cardStatus !== "Canceled" &&
-      card.cardStatus !== "Replaced"
-    ) {
-      card.cardStatus = "Canceled";
-      card.notes.unshift({ id: uid("note"), at: now(), by: d.currentEmployeeId, text: cardNote });
-      cardsCanceled += 1;
-    }
-  }
-  let ordersCanceled = 0;
-  for (const o of d.cardOrders) {
-    if (
-      o.customerId === customerId &&
-      o.orderStatus !== "Activated" &&
-      o.orderStatus !== "Canceled" &&
-      o.orderStatus !== "Failed"
-    ) {
-      o.orderStatus = "Canceled";
-      o.notes = (o.notes ? `${o.notes} ` : "") + orderNote;
-      ordersCanceled += 1;
-    }
-  }
-  return { cardsCanceled, ordersCanceled };
-}
+/* Product rule (user, 2026-11-28): a downgrade to Everyday, manual or
+ * for non-payment, never touches a physical card that has already been
+ * issued or an open card order. The customer paid for the card while on
+ * a paid plan; it stays theirs, active, and keeps working on Everyday.
+ * Everyday customers are still not NEWLY issued physical cards: this is
+ * about keeping what they already have, not about issuance. */
 
 function changePlan(customerId: string, to: Plan, note: string) {
   const db = getState();
@@ -1968,21 +1935,12 @@ function changePlan(customerId: string, to: Plan, note: string) {
       s.billingRetryCount = 0;
       s.lastBillingAttemptAt = null;
       s.cardSelectionRequired = false;
-      // Everyday is virtual-only (product rule): a manual downgrade
-      // cancels physical cards and open orders, exactly like the
-      // non-payment downgrade does.
-      const { cardsCanceled, ordersCanceled } = cancelPhysicalCardsAndOrders(
-        d,
-        customerId,
-        "Canceled: the plan was downgraded to Everyday. Everyday includes a virtual card only.",
-        "Canceled: the plan was downgraded to Everyday.",
-      );
-      downgradeEffects =
-        (outstandingSince
-          ? ` Outstanding Plus fee from ${fmtDay(outstandingSince)} written off on downgrade.`
-          : "") +
-        (cardsCanceled ? ` ${cardsCanceled} physical card(s) canceled.` : "") +
-        (ordersCanceled ? ` ${ordersCanceled} open card order(s) canceled.` : "");
+      // A downgrade changes the plan only (user, 2026-11-28): an
+      // already-issued physical card and any open card order are left
+      // exactly as they are and keep working on Everyday.
+      downgradeEffects = outstandingSince
+        ? ` Outstanding Plus fee from ${fmtDay(outstandingSince)} written off on downgrade.`
+        : "";
     }
     pushAudit(d, {
       action: to === "Plus" ? "Plan upgraded" : "Plan downgraded",
@@ -1994,7 +1952,7 @@ function changePlan(customerId: string, to: Plan, note: string) {
       details:
         to === "Plus"
           ? `Plus fee of $${PLAN_PRICES.Plus.toFixed(2)} collected from Smart Spend at upgrade.${!hasPhysical ? " Physical card selection required." : ""}`
-          : `Downgraded to Everyday.${downgradeEffects}`,
+          : `Downgraded to Everyday.${downgradeEffects} Any physical card already issued stays active on Everyday.`,
       before: { plan: from },
       after: { plan: to },
     });
@@ -2088,7 +2046,7 @@ function recordRenewalAttempt(customerId: string, success: boolean) {
         entityId: customerId,
         entityLabel: name(c),
         outcome: "Simulated",
-        details: `Attempt ${s.billingRetryCount}. Fee outstanding since ${fmtDay(s.billingOutstandingSince)}; retries run every ${d.settings.planRetryIntervalDays} days until the new billing date, ${fmtDay(s.nextBillingDate)}, when the plan downgrades to Everyday if still unpaid.`,
+        details: `Attempt ${s.billingRetryCount}. Fee outstanding since ${fmtDay(s.billingOutstandingSince)}; the billing system runs the retries until the new billing date, ${fmtDay(s.nextBillingDate)}, when the plan downgrades to Everyday if still unpaid.`,
       });
       activity(
         d,
@@ -2101,8 +2059,9 @@ function recordRenewalAttempt(customerId: string, success: boolean) {
 }
 
 /** Ends the retry window: the new billing date has arrived and the Plus
- * fee is still unpaid, so the plan downgrades to Everyday. Physical cards
- * and open card orders are canceled, because Everyday is virtual-only. */
+ * fee is still unpaid, so the plan downgrades to Everyday. Like a manual
+ * downgrade, this changes the plan only: an already-issued physical card
+ * and any open card order are left untouched (user, 2026-11-28). */
 function downgradeForNonPayment(customerId: string) {
   const db = getState();
   const c = getCustomer(customerId);
@@ -2149,12 +2108,6 @@ function downgradeForNonPayment(customerId: string) {
       by: d.currentEmployeeId,
       note: `Downgraded for non-payment: Plus fee unpaid since ${fmtDay(outstandingSince)} after ${attempts} failed attempt${attempts === 1 ? "" : "s"}; retry window closed at the new billing date.`,
     });
-    const { cardsCanceled, ordersCanceled } = cancelPhysicalCardsAndOrders(
-      d,
-      customerId,
-      "Canceled: the Plus plan was downgraded to Everyday for non-payment. Everyday includes a virtual card only.",
-      "Canceled: the Plus plan was downgraded to Everyday for non-payment.",
-    );
     pushAudit(d, {
       action: "Plan downgraded for non-payment",
       module: "Plans & Subscriptions",
@@ -2162,7 +2115,7 @@ function downgradeForNonPayment(customerId: string) {
       entityId: customerId,
       entityLabel: name(c),
       outcome: "Success",
-      details: `Plus fee unpaid since ${fmtDay(outstandingSince)} (${attempts} failed attempts). Downgraded to Everyday at the new billing date.${cardsCanceled ? ` ${cardsCanceled} physical card(s) canceled.` : ""}${ordersCanceled ? ` ${ordersCanceled} open card order(s) canceled.` : ""}`,
+      details: `Plus fee unpaid since ${fmtDay(outstandingSince)} (${attempts} failed attempts). Downgraded to Everyday at the new billing date. Any physical card already issued stays active on Everyday.`,
       before: { plan: "Plus" },
       after: { plan: "Everyday" },
     });

@@ -493,8 +493,9 @@ export interface Settings {
   supportResponseSlaHours: number;
   batchProcessingDay: "Friday";
   manufacturerName: string;
-  /** Days between Plus fee charge retries while a fee is outstanding. */
-  planRetryIntervalDays: number;
+  /* The Plus fee retry schedule is deliberately NOT an admin setting
+   * (user, 2026-11-28): retries are run by the billing system on its
+   * own schedule, and this admin has no control over it. */
 }
 
 export interface DB {

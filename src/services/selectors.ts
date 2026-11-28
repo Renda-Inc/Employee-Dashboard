@@ -186,7 +186,7 @@ export function attentionQueue(db: DB): QueueItem[] {
         record: name(s.customerId),
         detail: due
           ? `Plus fee unpaid since ${fmtDate(s.billingOutstandingSince)} after ${s.billingRetryCount} failed attempt${s.billingRetryCount === 1 ? "" : "s"} · retry window closed at the new billing date`
-          : `Plus fee unpaid since ${fmtDate(s.billingOutstandingSince)} · attempt ${s.billingRetryCount} · retries every ${db.settings.planRetryIntervalDays} days · downgrades ${fmtDate(s.nextBillingDate)} if unpaid`,
+          : `Plus fee unpaid since ${fmtDate(s.billingOutstandingSince)} · attempt ${s.billingRetryCount} · retries run by the billing system · downgrades ${fmtDate(s.nextBillingDate)} if unpaid`,
         at: s.lastBillingAttemptAt ?? s.billingOutstandingSince,
         action: "Open",
         to: "/customers/$customerId",

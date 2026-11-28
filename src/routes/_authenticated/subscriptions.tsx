@@ -125,7 +125,7 @@ function Subscriptions() {
                   </Button>
                 }
                 title="Downgrade to Everyday for non-payment"
-                description={`The Plus fee has been unpaid since ${fmtDate(s.billingOutstandingSince)} and the new billing date has arrived, closing the retry window. The plan downgrades to Everyday, and any physical cards and open card orders are canceled because Everyday is virtual-only.`}
+                description={`The Plus fee has been unpaid since ${fmtDate(s.billingOutstandingSince)} and the new billing date has arrived, closing the retry window. The plan downgrades to Everyday. A physical card that has already been issued is not affected and stays active.`}
                 onConfirm={() => operations.downgradeForNonPayment(s.customerId)}
                 success="Plan downgraded to Everyday for non-payment"
                 confirmLabel="Downgrade plan"
