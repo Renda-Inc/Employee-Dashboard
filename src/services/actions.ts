@@ -29,6 +29,7 @@ import {
   addMonths,
   batchIneligibility,
   billingDowngradeDue,
+  cashbackPeriodLabel,
   CLOSURE_REASONS,
   FREEZE_REASONS,
   HOLD_REASONS,
@@ -2515,6 +2516,104 @@ function updateOperationalSettings(patch: Partial<OperationalSettings>) {
   });
 }
 
+/** Month-end cashback payout (post-launch feature, user 2026-11-28):
+ * pays every Accrued entry into the customer's Smart Spend in one run.
+ * One credit transaction per customer, the entries are marked Paid
+ * with the run reference, and the run itself is recorded for the
+ * Cashback screen. Entries still Accruing belong to the current month
+ * and are not touched, and a run with nothing accrued is rejected, so
+ * a payout can never be duplicated by running it twice. Crediting an
+ * account is a Banking Operations action (accounts.manage). */
+function runCashbackPayout() {
+  const db = getState();
+  authorize(
+    "accounts.manage",
+    "Run cashback payout",
+    "Cashback",
+    "Cashback payout",
+    "month-end",
+    "Month-end cashback payout",
+  );
+  const due = db.cashbackEntries.filter((e) => e.status === "Accrued");
+  if (!due.length)
+    throw new RuleError(
+      "There is no accrued cashback waiting to be paid. A payout can run once a month has closed and its cashback has accrued.",
+    );
+  const periods = [...new Set(due.map((e) => e.period))].sort();
+  const reference = `CB-${periods[periods.length - 1]}`;
+  const periodText = periods.map(cashbackPeriodLabel).join(", ");
+  const round2 = (n: number) => Math.round(n * 100) / 100;
+  setState((d) => {
+    const byCustomer = new Map<string, string[]>();
+    for (const e of due) {
+      const ids = byCustomer.get(e.customerId) ?? [];
+      ids.push(e.id);
+      byCustomer.set(e.customerId, ids);
+    }
+    let total = 0;
+    for (const [cid, ids] of byCustomer) {
+      const entries = ids
+        .map((id) => d.cashbackEntries.find((y) => y.id === id)!)
+        .filter((e) => e.status === "Accrued");
+      if (!entries.length) continue;
+      const sum = round2(entries.reduce((s, e) => s + e.amount, 0));
+      total = round2(total + sum);
+      for (const e of entries) {
+        e.status = "Paid";
+        e.paidAt = now();
+        e.payoutReference = reference;
+      }
+      const spend = d.accounts.find(
+        (a) =>
+          a.customerId === cid && a.accountType === "Smart Spend" && a.accountStatus !== "Closed",
+      );
+      if (spend) {
+        if (spend.availableBalance !== null)
+          spend.availableBalance = round2(spend.availableBalance + sum);
+        if (spend.ledgerBalance !== null) spend.ledgerBalance = round2(spend.ledgerBalance + sum);
+        spend.lastActivity = now();
+        d.transactions.unshift({
+          id: uid("txn"),
+          customerId: cid,
+          accountId: spend.id,
+          transactionReference: `TX-${Math.floor(700000 + Math.random() * 299999)}`,
+          transactionType: "Cashback Payout",
+          description: `Cashback payout for ${periodText}`,
+          direction: "credit",
+          amount: sum,
+          currency: "CAD",
+          status: "Completed",
+          timestamp: now(),
+          completedAt: now(),
+          providerReference: reference,
+          paymentRail: "Internal Ledger",
+          notes: [],
+        });
+        activity(d, cid, "Accounts", `Cashback payout of $${sum.toFixed(2)} for ${periodText}`);
+      }
+    }
+    d.cashbackPayoutRuns.unshift({
+      id: uid("cbr"),
+      periods,
+      runAt: now(),
+      runBy: d.currentEmployeeId,
+      totalAmount: total,
+      customerCount: byCustomer.size,
+      entryCount: due.length,
+      reference,
+    });
+    pushAudit(d, {
+      action: "Cashback payout run",
+      module: "Cashback",
+      entityType: "Cashback payout",
+      entityId: reference,
+      entityLabel: `Cashback payout ${reference}`,
+      outcome: "Success",
+      details: `Paid $${total.toFixed(2)} to ${byCustomer.size} customers (${due.length} accrued entries for ${periodText}), credited to Smart Spend.`,
+    });
+  });
+}
+
 /* ---------------- Service ---------------- */
 
 /** Wraps a synchronous demo action so it resolves or rejects like a network call. */
@@ -2557,6 +2656,7 @@ export const localOperations: OperationsService = {
   recordRenewalAttempt: asAsync(recordRenewalAttempt),
   downgradeForNonPayment: asAsync(downgradeForNonPayment),
   recordCardSelection: asAsync(recordCardSelection),
+  runCashbackPayout: asAsync(runCashbackPayout),
   createBatch: asAsync(createBatch),
   removeOrderFromBatch: asAsync(removeOrderFromBatch),
   recordPdfExport: asAsync(recordPdfExport),

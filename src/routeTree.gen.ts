@@ -15,6 +15,7 @@ import { Route as SetPasswordRouteImport } from './routes/set-password'
 import { Route as AuthenticatedIndexRouteImport } from './routes/_authenticated/index'
 import { Route as AuthenticatedAlfieRouteImport } from './routes/_authenticated/alfie'
 import { Route as AuthenticatedAuditRouteImport } from './routes/_authenticated/audit'
+import { Route as AuthenticatedCashbackRouteImport } from './routes/_authenticated/cashback'
 import { Route as AuthenticatedSavingsRouteImport } from './routes/_authenticated/savings'
 import { Route as AuthenticatedSettingsRouteImport } from './routes/_authenticated/settings'
 import { Route as AuthenticatedSubscriptionsRouteImport } from './routes/_authenticated/subscriptions'
@@ -66,6 +67,11 @@ const AuthenticatedAlfieRoute = AuthenticatedAlfieRouteImport.update({
 const AuthenticatedAuditRoute = AuthenticatedAuditRouteImport.update({
   id: '/audit',
   path: '/audit',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const AuthenticatedCashbackRoute = AuthenticatedCashbackRouteImport.update({
+  id: '/cashback',
+  path: '/cashback',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
 const AuthenticatedSavingsRoute = AuthenticatedSavingsRouteImport.update({
@@ -209,6 +215,7 @@ export interface FileRoutesByFullPath {
   '/set-password': typeof SetPasswordRoute
   '/alfie': typeof AuthenticatedAlfieRoute
   '/audit': typeof AuthenticatedAuditRoute
+  '/cashback': typeof AuthenticatedCashbackRoute
   '/savings': typeof AuthenticatedSavingsRoute
   '/settings': typeof AuthenticatedSettingsRoute
   '/subscriptions': typeof AuthenticatedSubscriptionsRoute
@@ -238,6 +245,7 @@ export interface FileRoutesByTo {
   '/set-password': typeof SetPasswordRoute
   '/alfie': typeof AuthenticatedAlfieRoute
   '/audit': typeof AuthenticatedAuditRoute
+  '/cashback': typeof AuthenticatedCashbackRoute
   '/savings': typeof AuthenticatedSavingsRoute
   '/settings': typeof AuthenticatedSettingsRoute
   '/subscriptions': typeof AuthenticatedSubscriptionsRoute
@@ -270,6 +278,7 @@ export interface FileRoutesById {
   '/set-password': typeof SetPasswordRoute
   '/_authenticated/alfie': typeof AuthenticatedAlfieRoute
   '/_authenticated/audit': typeof AuthenticatedAuditRoute
+  '/_authenticated/cashback': typeof AuthenticatedCashbackRoute
   '/_authenticated/savings': typeof AuthenticatedSavingsRoute
   '/_authenticated/settings': typeof AuthenticatedSettingsRoute
   '/_authenticated/subscriptions': typeof AuthenticatedSubscriptionsRoute
@@ -303,6 +312,7 @@ export interface FileRouteTypes {
     | '/set-password'
     | '/alfie'
     | '/audit'
+    | '/cashback'
     | '/savings'
     | '/settings'
     | '/subscriptions'
@@ -332,6 +342,7 @@ export interface FileRouteTypes {
     | '/set-password'
     | '/alfie'
     | '/audit'
+    | '/cashback'
     | '/savings'
     | '/settings'
     | '/subscriptions'
@@ -363,6 +374,7 @@ export interface FileRouteTypes {
     | '/set-password'
     | '/_authenticated/alfie'
     | '/_authenticated/audit'
+    | '/_authenticated/cashback'
     | '/_authenticated/savings'
     | '/_authenticated/settings'
     | '/_authenticated/subscriptions'
@@ -437,6 +449,13 @@ declare module '@tanstack/react-router' {
       path: '/audit'
       fullPath: '/audit'
       preLoaderRoute: typeof AuthenticatedAuditRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/cashback': {
+      id: '/_authenticated/cashback'
+      path: '/cashback'
+      fullPath: '/cashback'
+      preLoaderRoute: typeof AuthenticatedCashbackRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
     '/_authenticated/savings': {
@@ -606,6 +625,7 @@ declare module '@tanstack/react-router' {
 interface AuthenticatedRouteRouteChildren {
   AuthenticatedAlfieRoute: typeof AuthenticatedAlfieRoute
   AuthenticatedAuditRoute: typeof AuthenticatedAuditRoute
+  AuthenticatedCashbackRoute: typeof AuthenticatedCashbackRoute
   AuthenticatedSavingsRoute: typeof AuthenticatedSavingsRoute
   AuthenticatedSettingsRoute: typeof AuthenticatedSettingsRoute
   AuthenticatedSubscriptionsRoute: typeof AuthenticatedSubscriptionsRoute
@@ -635,6 +655,7 @@ interface AuthenticatedRouteRouteChildren {
 const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedAlfieRoute: AuthenticatedAlfieRoute,
   AuthenticatedAuditRoute: AuthenticatedAuditRoute,
+  AuthenticatedCashbackRoute: AuthenticatedCashbackRoute,
   AuthenticatedSavingsRoute: AuthenticatedSavingsRoute,
   AuthenticatedSettingsRoute: AuthenticatedSettingsRoute,
   AuthenticatedSubscriptionsRoute: AuthenticatedSubscriptionsRoute,

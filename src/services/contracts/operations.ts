@@ -150,6 +150,11 @@ export interface OperationsService {
   downgradeForNonPayment(customerId: string): Promise<void>;
   /** Returns the new card ID. */
   recordCardSelection(customerId: string, design: CardDesign): Promise<string>;
+  /** Month-end cashback payout: pays every accrued (closed-month)
+   * cashback entry into the customer's Smart Spend, one credit per
+   * customer, and records the run. Rejects when nothing is accrued,
+   * so a payout can never be duplicated. */
+  runCashbackPayout(): Promise<void>;
   // Card manufacturing
   createBatch(orderIds: string[]): Promise<{ id: string; ref: string }>;
   removeOrderFromBatch(batchId: string, orderId: string): Promise<void>;

@@ -360,3 +360,66 @@ export function globalSearch(
       );
   return out;
 }
+
+export interface CashbackCustomerRow {
+  customerId: string;
+  awaiting: number;
+  accruing: number;
+  paidTotal: number;
+  lastPaidAt: string | null;
+}
+export interface CashbackSummary {
+  awaitingTotal: number;
+  awaitingEntries: number;
+  awaitingCustomers: number;
+  awaitingPeriods: string[];
+  accruingTotal: number;
+  accruingEntries: number;
+  paidTotal: number;
+  earnerCount: number;
+  byCustomer: CashbackCustomerRow[];
+  lastRun: DB["cashbackPayoutRuns"][number] | null;
+}
+
+/** Cashback rollup for the Cashback screen: what is waiting for the
+ * month-end payout, what is still accruing this month, and what has
+ * been paid, overall and per customer. */
+export function cashbackSummary(db: DB): CashbackSummary {
+  const round2 = (n: number) => Math.round(n * 100) / 100;
+  const accrued = db.cashbackEntries.filter((e) => e.status === "Accrued");
+  const accruing = db.cashbackEntries.filter((e) => e.status === "Accruing");
+  const paid = db.cashbackEntries.filter((e) => e.status === "Paid");
+  const byId = new Map<string, CashbackCustomerRow>();
+  const row = (cid: string): CashbackCustomerRow => {
+    let r = byId.get(cid);
+    if (!r) {
+      r = { customerId: cid, awaiting: 0, accruing: 0, paidTotal: 0, lastPaidAt: null };
+      byId.set(cid, r);
+    }
+    return r;
+  };
+  for (const e of db.cashbackEntries) {
+    const r = row(e.customerId);
+    if (e.status === "Accrued") r.awaiting = round2(r.awaiting + e.amount);
+    else if (e.status === "Accruing") r.accruing = round2(r.accruing + e.amount);
+    else {
+      r.paidTotal = round2(r.paidTotal + e.amount);
+      if (e.paidAt && (!r.lastPaidAt || e.paidAt > r.lastPaidAt)) r.lastPaidAt = e.paidAt;
+    }
+  }
+  const runs = [...db.cashbackPayoutRuns].sort((a, b) => b.runAt.localeCompare(a.runAt));
+  return {
+    awaitingTotal: round2(accrued.reduce((s, e) => s + e.amount, 0)),
+    awaitingEntries: accrued.length,
+    awaitingCustomers: new Set(accrued.map((e) => e.customerId)).size,
+    awaitingPeriods: [...new Set(accrued.map((e) => e.period))].sort(),
+    accruingTotal: round2(accruing.reduce((s, e) => s + e.amount, 0)),
+    accruingEntries: accruing.length,
+    paidTotal: round2(paid.reduce((s, e) => s + e.amount, 0)),
+    earnerCount: byId.size,
+    byCustomer: [...byId.values()].sort(
+      (a, b) => b.awaiting + b.accruing - (a.awaiting + a.accruing),
+    ),
+    lastRun: runs[0] ?? null,
+  };
+}

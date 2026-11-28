@@ -160,7 +160,8 @@ export type TxnType =
   | "Interac Received"
   | "Account Transfer"
   | "Plan Fee"
-  | "Interest";
+  | "Interest"
+  | "Cashback Payout";
 
 export interface Note {
   id: string;
@@ -190,6 +191,41 @@ export interface Transaction {
 }
 
 export type TransferType = "P2P" | "Interac" | "Account-to-Account";
+
+/** Cashback (post-launch feature, user 2026-11-28): cashback accrues on
+ * eligible transactions during the month (Accruing), the month closes
+ * (Accrued, waiting for the payout), and one month-end payout run pays
+ * every accrued entry into the customer's Smart Spend (Paid). Rates are
+ * program parameters (CASHBACK_RATE_PCT in rules.ts), not settings this
+ * admin can change. */
+export type CashbackStatus = "Accruing" | "Accrued" | "Paid";
+export interface CashbackEntry {
+  id: string;
+  customerId: string;
+  /** The transaction that earned it, when it came from a real one. */
+  transactionId: string | null;
+  description: string;
+  category: string;
+  /** Accrual month, "YYYY-MM". */
+  period: string;
+  ratePct: number;
+  spendAmount: number;
+  amount: number;
+  status: CashbackStatus;
+  earnedAt: string;
+  paidAt: string | null;
+  payoutReference: string | null;
+}
+export interface CashbackPayoutRun {
+  id: string;
+  periods: string[];
+  runAt: string;
+  runBy: string;
+  totalAmount: number;
+  customerCount: number;
+  entryCount: number;
+  reference: string;
+}
 
 /** Return request notice (user model, clarified 2026-11-28): a completed
  * RenPay transfer cannot be cancelled, reversed or returned by an admin.
@@ -516,6 +552,8 @@ export interface DB {
   activity: ActivityEvent[];
   alfieEvents: AlfieEvent[];
   alfieServices: AlfieService[];
+  cashbackEntries: CashbackEntry[];
+  cashbackPayoutRuns: CashbackPayoutRun[];
   settings: Settings;
   currentEmployeeId: string;
   /** Personal preferences are stored per employee (user decision,

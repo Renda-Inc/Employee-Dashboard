@@ -206,3 +206,37 @@ export function billingDowngradeDue(
   if (!sub.billingOutstandingSince || !sub.nextBillingDate) return false;
   return now >= new Date(sub.nextBillingDate).getTime();
 }
+
+/** Cashback program parameters (post-launch feature, user 2026-11-28).
+ * Cashback accrues on completed card purchases at the customer's plan
+ * rate and is paid into Smart Spend by one payout run at month end.
+ * These rates are the demo program parameters: they live in code, not
+ * in Settings, so the admin has no control over them (the same pattern
+ * as the Plus retry schedule). */
+export const CASHBACK_RATE_PCT: Record<Plan, number> = { Everyday: 1, Plus: 2 };
+export const CASHBACK_ELIGIBLE_TYPE = "Card Purchase";
+
+/** The accrual period ("YYYY-MM") a timestamp belongs to. */
+export function cashbackPeriodOf(timestamp: string): string {
+  return timestamp.slice(0, 7);
+}
+
+const MONTH_NAMES = [
+  "January",
+  "February",
+  "March",
+  "April",
+  "May",
+  "June",
+  "July",
+  "August",
+  "September",
+  "October",
+  "November",
+  "December",
+];
+/** "2026-09" -> "September 2026", for display. */
+export function cashbackPeriodLabel(period: string): string {
+  const [y, m] = period.split("-");
+  return `${MONTH_NAMES[Number(m) - 1] ?? m} ${y}`;
+}

@@ -7,6 +7,8 @@ import type {
   Card,
   CardDesign,
   CardOrder,
+  CashbackEntry,
+  CashbackPayoutRun,
   Customer,
   CustomerStatus,
   DB,
@@ -20,7 +22,7 @@ import type {
   Transfer,
   TxnStatus,
 } from "@/types/models";
-import { closureBalanceSnapshot, PLAN_PRICES } from "@/services/rules";
+import { CASHBACK_RATE_PCT, closureBalanceSnapshot, PLAN_PRICES } from "@/services/rules";
 
 export const DEMO_NOW = new Date("2026-10-28T16:00:00Z").getTime();
 
@@ -29,7 +31,7 @@ export const DEMO_NOW = new Date("2026-10-28T16:00:00Z").getTime();
  * data changes shape or content in a way saved browser data must not
  * keep: stored datasets with any other version are discarded and
  * reseeded on load. */
-export const DATASET_VERSION = 13;
+export const DATASET_VERSION = 14;
 const H = 3600_000;
 const D = 24 * H;
 const iso = (ms: number) => new Date(ms).toISOString();
@@ -1326,6 +1328,85 @@ export function buildSeed(): DB {
     }
   }
 
+  // Cashback (post-launch feature, user 2026-11-28): accrues on completed
+  // card purchases at the plan rate and is paid into Smart Spend at
+  // month end. October entries come from the real card purchases above
+  // and are still accruing; September entries are complete and waiting
+  // for the month-end payout; August entries were paid out on
+  // September 30, so the screen opens on a full cycle.
+  const cashbackEntries: CashbackEntry[] = [];
+  let cbN = 0;
+  const planOf = (cid: string): "Everyday" | "Plus" =>
+    subscriptions.find((s) => s.customerId === cid)?.plan ?? "Everyday";
+  const addCashback = (e: Omit<CashbackEntry, "id">) => {
+    cbN++;
+    cashbackEntries.push({ id: `cb_${String(cbN).padStart(4, "0")}`, ...e });
+  };
+  for (const t of transactions) {
+    if (t.transactionType !== "Card Purchase" || t.status !== "Completed") continue;
+    const rate = CASHBACK_RATE_PCT[planOf(t.customerId)];
+    const period = t.timestamp.slice(0, 7);
+    addCashback({
+      customerId: t.customerId,
+      transactionId: t.id,
+      description: t.description,
+      category: "Card purchases",
+      period,
+      ratePct: rate,
+      spendAmount: t.amount,
+      amount: Math.round(t.amount * rate) / 100,
+      status: period >= "2026-10" ? "Accruing" : "Accrued",
+      earnedAt: t.timestamp,
+      paidAt: null,
+      payoutReference: null,
+    });
+  }
+  for (const c of customers.filter((x) => x.customerStatus === "Active")) {
+    const rate = CASHBACK_RATE_PCT[planOf(c.id)];
+    const rounds: {
+      daysMin: number;
+      daysSpan: number;
+      period: string;
+      status: "Accrued" | "Paid";
+    }[] = [
+      { daysMin: 30, daysSpan: 27, period: "2026-09", status: "Accrued" },
+      { daysMin: 60, daysSpan: 28, period: "2026-08", status: "Paid" },
+    ];
+    for (const r of rounds) {
+      const count = 3 + Math.floor(rnd() * 3);
+      for (let k = 0; k < count; k++) {
+        const spend = money(8, 175);
+        addCashback({
+          customerId: c.id,
+          transactionId: null,
+          description: pick(MERCHANTS),
+          category: "Card purchases",
+          period: r.period,
+          ratePct: rate,
+          spendAmount: spend,
+          amount: Math.round(spend * rate) / 100,
+          status: r.status,
+          earnedAt: ago(r.daysMin + Math.floor(rnd() * r.daysSpan), Math.floor(rnd() * 12)),
+          paidAt: r.status === "Paid" ? ago(28, 2) : null,
+          payoutReference: r.status === "Paid" ? "CB-2026-08" : null,
+        });
+      }
+    }
+  }
+  const augPaid = cashbackEntries.filter((e) => e.period === "2026-08" && e.status === "Paid");
+  const cashbackPayoutRuns: CashbackPayoutRun[] = [
+    {
+      id: "cbr_0001",
+      periods: ["2026-08"],
+      runAt: ago(28, 2),
+      runBy: "emp_05",
+      totalAmount: Math.round(augPaid.reduce((s, e) => s + e.amount, 0) * 100) / 100,
+      customerCount: new Set(augPaid.map((e) => e.customerId)).size,
+      entryCount: augPaid.length,
+      reference: "CB-2026-08",
+    },
+  ];
+
   // Transfers
   const actives = customers.filter((c) => c.customerStatus === "Active");
   let trN = 0;
@@ -2036,6 +2117,8 @@ export function buildSeed(): DB {
       { name: "Savings goal workflows", status: "Operational", latencyMs: 410, successRate: 99.9 },
       { name: "Merchant categorization", status: "Degraded", latencyMs: 3880, successRate: 91.5 },
     ],
+    cashbackEntries,
+    cashbackPayoutRuns,
     settings: {
       organizationName: "Renda Financial Technologies",
       timezone: "America/Toronto",

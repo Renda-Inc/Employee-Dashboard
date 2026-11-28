@@ -13,6 +13,7 @@ import {
   Send,
   CreditCard,
   BadgeCheck,
+  BadgePercent,
   PiggyBank,
   Sparkles,
   LifeBuoy,
@@ -85,6 +86,7 @@ const MAIN: NavItem[] = [
     perm: "subscriptions.view",
   },
   { title: "Savings Goals", to: "/savings", icon: PiggyBank, perm: "customers.view" },
+  { title: "Cashback", to: "/cashback", icon: BadgePercent, perm: "transactions.view" },
   { title: "Alfie", to: "/alfie", icon: Sparkles, perm: "alfie.view" },
   { title: "Customer Support", to: "/support", icon: LifeBuoy, perm: "support.view" },
 ];
