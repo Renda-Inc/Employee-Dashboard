@@ -61,6 +61,22 @@ describe("roles", () => {
     expect(roleDeletionBlocker({ is_system: false }, 2)).toMatch(/Reassign the 2 employees/);
     expect(roleDeletionBlocker({ is_system: false }, 0)).toBeNull();
   });
+  it("reserves the employee directory view to Administrators by default", () => {
+    // Standard least-privilege (user decision, 2026-11-28): browsing
+    // employees and roles takes employees.view; other system roles do
+    // not have it, but a custom role can be granted it explicitly.
+    setRolePermissions({ ...ROLE_PERMISSIONS });
+    expect(can("Administrator", "employees.view")).toBe(true);
+    for (const role of [
+      "Customer Support",
+      "Compliance",
+      "Banking Operations",
+      "Card Operations",
+      "Read-Only Analyst",
+    ]) {
+      expect(can(role, "employees.view")).toBe(false);
+    }
+  });
   it("applies custom role permissions from the directory", () => {
     setRolePermissions({ "Fraud Analyst": ["transactions.view"] });
     expect(can("Fraud Analyst", "transactions.view")).toBe(true);

@@ -1,5 +1,5 @@
 // Derived views over the shared dataset (queues, notifications, search).
-import type { DB } from "@/types/models";
+import { DEFAULT_EMPLOYEE_PREFERENCES, type DB, type EmployeePreferences } from "@/types/models";
 import type { Permission } from "./permissions";
 import { fmtDate, fullName } from "@/lib/format";
 import {
@@ -234,8 +234,21 @@ export function attentionQueue(db: DB): QueueItem[] {
   return items.sort((a, b) => b.at.localeCompare(a.at));
 }
 
+/** The signed-in employee's own preferences, with defaults for any
+ * employee who has never changed one. Per employee by design (user
+ * decision, 2026-11-28): preferences and notification read-state are
+ * never shared across employees. */
+export function employeePreferences(db: DB): EmployeePreferences {
+  return { ...DEFAULT_EMPLOYEE_PREFERENCES, ...db.employeePreferences[db.currentEmployeeId] };
+}
+
+/** Notification ids the signed-in employee has already read. */
+export function readNotificationIds(db: DB): string[] {
+  return db.readNotificationIdsByEmployee[db.currentEmployeeId] ?? [];
+}
+
 export function notifications(db: DB) {
-  const s = db.settings;
+  const s = employeePreferences(db);
   return attentionQueue(db)
     .filter((q) => {
       if (q.id.startsWith("q_kyc") || q.id.startsWith("q_onb") || q.id.startsWith("q_iss"))

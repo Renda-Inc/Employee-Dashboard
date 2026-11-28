@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Fragment, useState } from "react";
 import { Check, Copy, Eye, Minus, MoreHorizontal, Pencil, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
-import { PageHeader, Panel, usePermission } from "@/components/common";
+import { NoAccess, PageHeader, Panel, usePermission } from "@/components/common";
 import { DataTable, SearchInput, type Column } from "@/components/tables/DataTable";
 import { StatusBadge } from "@/components/status/StatusBadge";
 import { Button } from "@/components/ui/button";
@@ -42,6 +42,7 @@ export const Route = createFileRoute("/_authenticated/employees/roles")({
 function Roles() {
   const qc = useQueryClient();
   const { data, isLoading } = useQuery(directoryQuery);
+  const canView = usePermission("employees.view");
   const canManage = usePermission("roles.manage");
   const [q, setQ] = useState("");
   const [dialog, setDialog] = useState<{ mode: RoleDialogMode; role?: RoleRecord } | null>(null);
@@ -159,6 +160,9 @@ function Roles() {
 
   const blocker = deleting ? roleDeletionBlocker(deleting, count(deleting)) : null;
 
+  // Same gate as the employee directory: viewing role definitions
+  // takes employees.view (standard least-privilege for admin areas).
+  if (!canView) return <NoAccess what="roles and permissions" />;
   return (
     <>
       <PageHeader

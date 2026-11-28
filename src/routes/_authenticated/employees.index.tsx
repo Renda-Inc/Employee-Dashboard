@@ -2,7 +2,7 @@ import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { KeyRound, UserPlus } from "lucide-react";
-import { Avatar, Mono, PageHeader, usePermission } from "@/components/common";
+import { Avatar, Mono, NoAccess, PageHeader, usePermission } from "@/components/common";
 import { DataTable, FilterSelect, SearchInput, type Column } from "@/components/tables/DataTable";
 import { Button } from "@/components/ui/button";
 import { AddEmployeeDialog } from "@/components/employees/AddEmployeeDialog";
@@ -30,6 +30,7 @@ function Employees() {
   const navigate = useNavigate();
   const db = useDB();
   const { data, isLoading, error } = useQuery(directoryQuery);
+  const canView = usePermission("employees.view");
   const canManage = usePermission("employees.manage");
   const canManageRoles = usePermission("roles.manage");
   const [q, setQ] = useState("");
@@ -112,6 +113,9 @@ function Employees() {
     },
   ];
 
+  // Standard least-privilege: browsing the employee directory takes
+  // the employees.view permission, not just any signed-in role.
+  if (!canView) return <NoAccess what="the employee directory" />;
   return (
     <>
       <PageHeader

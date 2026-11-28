@@ -23,6 +23,7 @@ export type Permission =
   | "alfie.view"
   | "alfie.manage"
   | "alfie.sensitive"
+  | "employees.view"
   | "employees.manage"
   | "roles.manage"
   | "audit.view"
@@ -51,6 +52,7 @@ const ALL: Permission[] = [
   "alfie.view",
   "alfie.manage",
   "alfie.sensitive",
+  "employees.view",
   "employees.manage",
   "roles.manage",
   "audit.view",
@@ -155,6 +157,7 @@ export const PERMISSION_LABELS: Record<Permission, string> = {
   "alfie.view": "View Alfie operations",
   "alfie.manage": "Resolve Alfie operational events",
   "alfie.sensitive": "Access sensitive Alfie context",
+  "employees.view": "View the employee directory and roles",
   "employees.manage": "Manage employee accounts",
   "roles.manage": "Create and edit roles",
   "audit.view": "View audit logs",
@@ -188,7 +191,13 @@ export const PERMISSION_GROUPS: { area: string; permissions: Permission[] }[] = 
   { area: "Alfie", permissions: ["alfie.view", "alfie.manage", "alfie.sensitive"] },
   {
     area: "Administration",
-    permissions: ["employees.manage", "roles.manage", "audit.view", "settings.manage"],
+    permissions: [
+      "employees.view",
+      "employees.manage",
+      "roles.manage",
+      "audit.view",
+      "settings.manage",
+    ],
   },
 ];
 

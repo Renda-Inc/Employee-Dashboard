@@ -128,7 +128,7 @@ CREATE POLICY "Audit viewers read admin events" ON public.admin_audit_events FOR
 -- System roles
 INSERT INTO public.roles (name, description, department, landing_page, permissions, is_system) VALUES
 ('Administrator', 'Full access to every module, employee accounts and role configuration.', 'Executive', '/',
-  ARRAY['customers.view','customers.edit','customers.lifecycle','kyc.view','kyc.decide','accounts.view','accounts.manage','transactions.view','transactions.investigate','cards.view','cards.lock','cards.replace','manufacturing.manage','subscriptions.view','subscriptions.manage','support.view','support.manage','alfie.view','alfie.sensitive','employees.manage','roles.manage','audit.view','settings.manage'], true),
+  ARRAY['customers.view','customers.edit','customers.lifecycle','kyc.view','kyc.decide','accounts.view','accounts.manage','transactions.view','transactions.investigate','cards.view','cards.lock','cards.replace','manufacturing.manage','subscriptions.view','subscriptions.manage','support.view','support.manage','alfie.view','alfie.sensitive','employees.view','employees.manage','roles.manage','audit.view','settings.manage'], true),
 ('Customer Support', 'Handles customer enquiries, card help and membership changes.', 'Customer Support', '/support',
   ARRAY['customers.view','customers.edit','accounts.view','transactions.view','transactions.investigate','cards.view','cards.lock','cards.replace','subscriptions.view','subscriptions.manage','support.view','support.manage','alfie.view'], true),
 ('Compliance', 'Reviews identity verification and records compliance decisions.', 'Compliance', '/onboarding',

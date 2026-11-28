@@ -39,7 +39,12 @@ import { useDB } from "@/services/store";
 import { currentEmployee } from "@/services/actions";
 import { operations } from "@/services/api";
 import { signOutEverywhere } from "@/services/directory";
-import { globalSearch, notifications, type SearchResult } from "@/services/selectors";
+import {
+  globalSearch,
+  notifications,
+  readNotificationIds,
+  type SearchResult,
+} from "@/services/selectors";
 import { can, type Permission } from "@/services/permissions";
 import { Avatar } from "@/components/common";
 import { fullName, relTime } from "@/lib/format";
@@ -84,8 +89,8 @@ const MAIN: NavItem[] = [
   { title: "Customer Support", to: "/support", icon: LifeBuoy, perm: "support.view" },
 ];
 const MGMT: NavItem[] = [
-  { title: "Employee Management", to: "/employees", icon: UserCog },
-  { title: "Roles & Permissions", to: "/employees/roles", icon: KeyRound },
+  { title: "Employee Management", to: "/employees", icon: UserCog, perm: "employees.view" },
+  { title: "Roles & Permissions", to: "/employees/roles", icon: KeyRound, perm: "employees.view" },
   { title: "Audit Logs", to: "/audit", icon: ScrollText, perm: "audit.view" },
   { title: "Settings", to: "/settings", icon: SettingsIcon },
 ];
@@ -451,7 +456,9 @@ function Notifications() {
   // Only items the signed-in role can actually open: a notification
   // that lands on an Access restricted page is a dead end.
   const list = notifications(db).filter((n) => can(me.role, n.perm));
-  const unread = list.filter((n) => !db.readNotificationIds.includes(n.id));
+  // Read-state is per employee: only this employee's reads count here.
+  const readIds = readNotificationIds(db);
+  const unread = list.filter((n) => !readIds.includes(n.id));
   return (
     <Popover>
       <PopoverTrigger asChild>
@@ -488,7 +495,7 @@ function Notifications() {
             </div>
           )}
           {list.map((n) => {
-            const isUnread = !db.readNotificationIds.includes(n.id);
+            const isUnread = !readIds.includes(n.id);
             return (
               <Button
                 variant="ghost"

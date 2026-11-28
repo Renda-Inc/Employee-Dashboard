@@ -20,6 +20,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { useDB } from "@/services/store";
+import { employeePreferences } from "@/services/selectors";
 import { Checkbox } from "@/components/ui/checkbox";
 
 export interface Column<T> {
@@ -61,7 +62,7 @@ export function DataTable<T>({
   defaultSort,
   toolbar,
 }: Props<T>) {
-  const density = useDB().settings.density;
+  const density = employeePreferences(useDB()).density;
   const [sort, setSort] = useState(defaultSort ?? null);
   const [page, setPage] = useState(0);
   const [pageSize, setPageSize] = useState(initial);

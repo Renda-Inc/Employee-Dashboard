@@ -29,7 +29,7 @@ export const DEMO_NOW = new Date("2026-10-28T16:00:00Z").getTime();
  * data changes shape or content in a way saved browser data must not
  * keep: stored datasets with any other version are discarded and
  * reseeded on load. */
-export const DATASET_VERSION = 11;
+export const DATASET_VERSION = 12;
 const H = 3600_000;
 const D = 24 * H;
 const iso = (ms: number) => new Date(ms).toISOString();
@@ -2039,10 +2039,6 @@ export function buildSeed(): DB {
     settings: {
       organizationName: "Renda Financial Technologies",
       timezone: "America/Toronto",
-      density: "compact",
-      notifyKyc: true,
-      notifySupport: true,
-      notifyManufacturing: true,
       kycReviewSlaHours: 48,
       supportResponseSlaHours: 24,
       batchProcessingDay: "Friday",
@@ -2050,6 +2046,7 @@ export function buildSeed(): DB {
       planRetryIntervalDays: 5,
     },
     currentEmployeeId: "",
-    readNotificationIds: [],
+    employeePreferences: {},
+    readNotificationIdsByEmployee: {},
   };
 }

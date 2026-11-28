@@ -9,6 +9,7 @@ import type {
   CaseStatus,
   Customer,
   DB,
+  EmployeePreferences,
   Plan,
   ReplacementReason,
   RestrictionKind,
@@ -32,11 +33,10 @@ export const EDITABLE_FIELDS = [
 ] as const;
 export type EditableField = (typeof EDITABLE_FIELDS)[number];
 
-export type PersonalSettings = Pick<
-  Settings,
-  "density" | "notifyKyc" | "notifySupport" | "notifyManufacturing"
->;
-export type OperationalSettings = Omit<Settings, keyof PersonalSettings>;
+/** Personal preferences belong to the signed-in employee and are stored
+ * per employee; operational settings are organization-wide. */
+export type PersonalSettings = EmployeePreferences;
+export type OperationalSettings = Settings;
 
 export interface NewSupportCase {
   customerId: string;

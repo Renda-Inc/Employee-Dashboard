@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { ArrowLeft, KeyRound, Loader2, Pencil } from "lucide-react";
 import { toast } from "sonner";
-import { Avatar, EmptyState, KV, Mono, Panel, usePermission } from "@/components/common";
+import { Avatar, EmptyState, KV, Mono, NoAccess, Panel, usePermission } from "@/components/common";
 import { StatusBadge } from "@/components/status/StatusBadge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -69,6 +69,7 @@ function EmployeeProfile() {
   const db = useDB();
   const qc = useQueryClient();
   const { data, isLoading } = useQuery(directoryQuery);
+  const canView = usePermission("employees.view");
   const canManage = usePermission("employees.manage");
   const canAudit = usePermission("audit.view");
   const { data: events } = useQuery(adminAuditQuery(canAudit));
@@ -105,6 +106,9 @@ function EmployeeProfile() {
     );
 
   const self = e.id === db.currentEmployeeId;
+  // Directory browsing takes employees.view, but an employee can
+  // always open their own profile (the profile menu links here).
+  if (!canView && !self) return <NoAccess what="employee profiles" />;
   const manageable = canManage && !self;
   const creator = data.employees.find((x) => x.id === e.created_by);
   const history = (events ?? []).filter((ev) => ev.entity_id === e.id);
@@ -126,12 +130,14 @@ function EmployeeProfile() {
 
   return (
     <>
-      <Link
-        to="/employees"
-        className="mb-6 inline-flex items-center gap-1.5 text-[14px] text-muted-foreground hover:text-foreground"
-      >
-        <ArrowLeft className="size-4" /> Employee Management
-      </Link>
+      {canView && (
+        <Link
+          to="/employees"
+          className="mb-6 inline-flex items-center gap-1.5 text-[14px] text-muted-foreground hover:text-foreground"
+        >
+          <ArrowLeft className="size-4" /> Employee Management
+        </Link>
+      )}
       <div className="mb-8 flex flex-wrap items-start justify-between gap-4">
         <div className="flex items-center gap-4">
           <Avatar name={e.name} size="lg" />
@@ -224,7 +230,7 @@ function EmployeeProfile() {
               <p className="text-[15px]">{landing}</p>
             </div>
           </div>
-          <RolePermissionSummary role={e.role} />
+          <RolePermissionSummary role={e.role} canViewRoles={canView} />
         </Panel>
 
         {canAudit && (
@@ -284,7 +290,13 @@ function EmployeeProfile() {
   );
 }
 
-function RolePermissionSummary({ role }: { role: RoleRecord | null }) {
+function RolePermissionSummary({
+  role,
+  canViewRoles = true,
+}: {
+  role: RoleRecord | null;
+  canViewRoles?: boolean;
+}) {
   if (!role)
     return (
       <p className="text-[14px] text-muted-foreground">
@@ -308,12 +320,14 @@ function RolePermissionSummary({ role }: { role: RoleRecord | null }) {
           </div>
         ))}
       </dl>
-      <Link
-        to="/employees/roles"
-        className="mt-4 inline-block text-[14px] font-medium underline-offset-4 hover:underline"
-      >
-        View all roles & permissions
-      </Link>
+      {canViewRoles && (
+        <Link
+          to="/employees/roles"
+          className="mt-4 inline-block text-[14px] font-medium underline-offset-4 hover:underline"
+        >
+          View all roles & permissions
+        </Link>
+      )}
     </div>
   );
 }

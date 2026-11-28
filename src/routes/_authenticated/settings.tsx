@@ -2,6 +2,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { useDB } from "@/services/store";
 import { currentEmployee } from "@/services/actions";
+import { employeePreferences } from "@/services/selectors";
 import { operations } from "@/services/api";
 import { KV, PageHeader, Panel, run, usePermission } from "@/components/common";
 import { StatusBadge } from "@/components/status/StatusBadge";
@@ -46,6 +47,9 @@ const STATUS_DEFS = [
 function Settings() {
   const db = useDB();
   const s = db.settings;
+  // Density and notification choices are personal: they read and write
+  // the signed-in employee's own preferences, never shared settings.
+  const prefs = employeePreferences(db);
   const me = currentEmployee(db);
   const canOps = usePermission("settings.manage");
   const [kyc, setKyc] = useState(String(s.kycReviewSlaHours));
@@ -80,7 +84,7 @@ function Settings() {
             <Label htmlFor="dens">Compact table density</Label>
             <Switch
               id="dens"
-              checked={s.density === "compact"}
+              checked={prefs.density === "compact"}
               onCheckedChange={(v) =>
                 void operations.updatePreferences({ density: v ? "compact" : "comfortable" })
               }
@@ -100,13 +104,14 @@ function Settings() {
               <Label htmlFor={k}>{l}</Label>
               <Switch
                 id={k}
-                checked={s[k]}
+                checked={prefs[k]}
                 onCheckedChange={(v) => void operations.updatePreferences({ [k]: v })}
               />
             </div>
           ))}
           <p className="mt-2 text-[13px] text-muted-foreground">
-            Controls the in-app notification bell. No emails are sent.
+            Controls your in-app notification bell only. These choices and your read state are yours
+            alone and do not affect other employees. No emails are sent.
           </p>
         </Panel>
         <Panel title="Role & permission configuration">

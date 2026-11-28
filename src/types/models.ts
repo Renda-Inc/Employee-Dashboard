@@ -489,10 +489,6 @@ export interface AlfieService {
 export interface Settings {
   organizationName: string;
   timezone: string;
-  density: "compact" | "comfortable";
-  notifyKyc: boolean;
-  notifySupport: boolean;
-  notifyManufacturing: boolean;
   kycReviewSlaHours: number;
   supportResponseSlaHours: number;
   batchProcessingDay: "Friday";
@@ -521,5 +517,25 @@ export interface DB {
   alfieServices: AlfieService[];
   settings: Settings;
   currentEmployeeId: string;
-  readNotificationIds: string[];
+  /** Personal preferences are stored per employee (user decision,
+   * 2026-11-28): one employee's choices never change another's. */
+  employeePreferences: Record<string, EmployeePreferences>;
+  /** Notification read-state is likewise per employee: marking the bell
+   * read marks it read only for the employee who did it. */
+  readNotificationIdsByEmployee: Record<string, string[]>;
 }
+
+/** Preferences that belong to the signed-in employee, not the org. */
+export interface EmployeePreferences {
+  density: "compact" | "comfortable";
+  notifyKyc: boolean;
+  notifySupport: boolean;
+  notifyManufacturing: boolean;
+}
+
+export const DEFAULT_EMPLOYEE_PREFERENCES: EmployeePreferences = {
+  density: "compact",
+  notifyKyc: true,
+  notifySupport: true,
+  notifyManufacturing: true,
+};

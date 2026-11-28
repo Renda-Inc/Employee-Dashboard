@@ -14,6 +14,7 @@ import type {
   ReplacementReason,
   RestrictionKind,
 } from "@/types/models";
+import { DEFAULT_EMPLOYEE_PREFERENCES } from "@/types/models";
 import { getState, resetState, setState } from "./store";
 import {
   EDITABLE_FIELDS,
@@ -122,7 +123,12 @@ export function clearEmployeeSession() {
 
 function markNotificationsRead(ids: string[]) {
   setState((d) => {
-    d.readNotificationIds = Array.from(new Set([...d.readNotificationIds, ...ids]));
+    // Per employee (user decision, 2026-11-28): marking notifications
+    // read affects only the employee who did it.
+    const me = d.currentEmployeeId;
+    if (!me) return;
+    const existing = d.readNotificationIdsByEmployee[me] ?? [];
+    d.readNotificationIdsByEmployee[me] = Array.from(new Set([...existing, ...ids]));
   });
 }
 
@@ -2505,7 +2511,16 @@ function recordBatchSubmission(batchId: string, note: string) {
 
 function updatePreferences(patch: Partial<PersonalSettings>) {
   setState((d) => {
-    Object.assign(d.settings, patch);
+    // Per employee (user decision, 2026-11-28): density and notification
+    // preferences are personal, stored under the signed-in employee's
+    // id, never in the shared organization settings.
+    const me = d.currentEmployeeId;
+    if (!me) return;
+    d.employeePreferences[me] = {
+      ...DEFAULT_EMPLOYEE_PREFERENCES,
+      ...d.employeePreferences[me],
+      ...patch,
+    };
   });
 }
 
