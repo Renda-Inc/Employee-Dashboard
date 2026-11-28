@@ -79,8 +79,7 @@ function ClosureRequestDetail() {
   const req = c?.closureRequest ?? null;
   const [assigneeId, setAssigneeId] = useState("");
   const [payoutEmail, setPayoutEmail] = useState(req?.payoutEmail ?? "");
-  const [method, setMethod] = useState<"Automated" | "Manual">("Automated");
-  const [manualRef, setManualRef] = useState("");
+  const [securityAnswer, setSecurityAnswer] = useState("");
 
   if (!allowed) return <NoAccess what="closure requests" />;
   if (!c || !req)
@@ -101,7 +100,17 @@ function ClosureRequestDetail() {
   const sub = db.subscriptions.find((s) => s.customerId === c.id);
   const live = closureBalanceSnapshot(db.accounts, db.goals, c.id);
   const open = req.status === "Pending" || req.status === "In Progress";
-  const step = req.status === "Pending" ? 1 : req.status === "In Progress" ? 2 : 3;
+  const payoutSent = !!req.payoutSentAt;
+  // Step 3 only becomes current once the payout has been sent in
+  // step 2 (or when there is no balance to pay out at all).
+  const step =
+    req.status === "Pending"
+      ? 1
+      : req.status === "In Progress"
+        ? payoutSent || payableBalance(db.accounts, c.id) < 0.01
+          ? 3
+          : 2
+        : 3;
   // Only employees whose role can actually process a closure are
   // offered; the service enforces the same rule on assignment.
   const employees = db.employees.filter(
@@ -155,19 +164,13 @@ function ClosureRequestDetail() {
           {req.resolvedBy ? ` by ${L.empName(req.resolvedBy)}` : ""}.{" "}
           {req.processingMethod === "None" ? (
             <>No payout was needed: the balance was zero. </>
-          ) : (
+          ) : c.closure && c.closure.payoutAmount > 0 ? (
             <>
-              Method: {req.processingMethod ?? "Automated"}.{" "}
-              {c.closure && c.closure.payoutAmount > 0 ? (
-                <>
-                  {fmtMoney(c.closure.payoutAmount)} was paid out by Interac to{" "}
-                  {c.closure.payoutEmail}
-                  {req.payoutReference ? ` (reference ${req.payoutReference})` : ""}.{" "}
-                </>
-              ) : (
-                <>There was no balance to pay out. </>
-              )}
+              {fmtMoney(c.closure.payoutAmount)} was paid out by Interac to {c.closure.payoutEmail}
+              {req.payoutReference ? ` (reference ${req.payoutReference})` : ""}.{" "}
             </>
+          ) : (
+            <>There was no balance to pay out. </>
           )}
           The account is closed; this request cannot be processed again.
         </div>
@@ -209,7 +212,14 @@ function ClosureRequestDetail() {
               ],
               ["Source", "Customer app"],
               ["Total balance now", fmtMoney(live.total)],
-              ["Processing method", req.processingMethod ?? "Not chosen yet"],
+              [
+                "Payout",
+                req.payoutSentAt
+                  ? `Sent on ${fmtDate(req.payoutSentAt)}`
+                  : req.status === "Processed"
+                    ? "None needed"
+                    : "Not sent yet",
+              ],
             ]}
           />
         </Panel>
@@ -320,6 +330,21 @@ function ClosureRequestDetail() {
             </p>
           ) : req.status !== "In Progress" ? (
             <p className="text-[13px] text-muted-foreground">This request is already resolved.</p>
+          ) : payoutSent ? (
+            <p className="text-[13px]">
+              <strong>Payout sent.</strong> {fmtMoney(req.payoutAmount ?? 0)} was sent by Interac to{" "}
+              {req.payoutEmail} on {fmtDateTime(req.payoutSentAt!)} by {L.empName(req.payoutSentBy)}{" "}
+              (reference {req.payoutReference}).{" "}
+              {req.payoutSecurityAnswer ? (
+                <>
+                  A security answer was set for the customer to deposit it:{" "}
+                  <strong>{req.payoutSecurityAnswer}</strong>.{" "}
+                </>
+              ) : (
+                <>No security answer was set; the customer has autodeposit. </>
+              )}
+              The balances are now zero, and step 3 below completes the closure.
+            </p>
           ) : zeroBalance ? (
             <div className="space-y-3">
               <p className="text-[13px]">
@@ -364,35 +389,36 @@ function ClosureRequestDetail() {
                     wrong one; the correction is recorded on the closure.
                   </p>
                 </div>
-                <div className="space-y-2">
-                  <Label>How the payout is made</Label>
-                  <div className="flex gap-2">
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant={method === "Automated" ? "default" : "outline"}
-                      onClick={() => setMethod("Automated")}
-                      disabled={!canLifecycle}
-                    >
-                      Automated
-                    </Button>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant={method === "Manual" ? "default" : "outline"}
-                      onClick={() => setMethod("Manual")}
-                      disabled={!canLifecycle}
-                    >
-                      Manual
-                    </Button>
-                  </div>
+                <div className="space-y-1">
+                  <Label htmlFor="security-answer">Security answer (only if no autodeposit)</Label>
+                  <Input
+                    id="security-answer"
+                    value={securityAnswer}
+                    onChange={(e) => setSecurityAnswer(e.target.value)}
+                    placeholder="Leave empty if they have autodeposit"
+                    disabled={!canLifecycle}
+                  />
                   <p className="text-[12px] text-muted-foreground">
-                    {method === "Automated"
-                      ? "The system sends the Interac payout when you complete step 3."
-                      : "The assignee sends the Interac payout outside the admin and records its reference in step 3; the closure then adopts that payout instead of creating another one."}
+                    If the customer does not have Interac autodeposit set up, they will need this
+                    answer to deposit the payout. Set it here and make sure the customer knows it.
                   </p>
                 </div>
               </div>
+              {canLifecycle && (
+                <ActionDialog
+                  trigger={<Button>Process payout</Button>}
+                  title="Send the closure payout"
+                  description={`This sends ${fmtMoney(live.total)} by Interac to ${payoutEmail || req.payoutEmail} now${securityAnswer.trim() ? ", with the security answer you set" : ""}. The account is not closed yet: step 3 completes the closure once the payout has been sent, and the payout cannot be sent twice.`}
+                  confirmLabel="Process payout"
+                  onConfirm={() =>
+                    operations.sendClosurePayout(c.id, {
+                      payoutEmail: payoutEmail || req.payoutEmail,
+                      securityAnswer: securityAnswer.trim() || undefined,
+                    })
+                  }
+                  success="Payout sent by Interac"
+                />
+              )}
             </div>
           )}
         </Panel>
@@ -402,7 +428,7 @@ function ClosureRequestDetail() {
             <StepHeading
               n={3}
               title="Complete the closure"
-              state={step === 3 ? "done" : step === 2 ? "current" : "upcoming"}
+              state={!open ? "done" : step === 3 ? "current" : "upcoming"}
             />
           }
           bodyClass="pl-[58px]"
@@ -434,50 +460,41 @@ function ClosureRequestDetail() {
                   description="No Interac payout will be sent, because the balance is zero. The account closes in this step, and the request cannot be processed again."
                   confirmLabel="Confirm closure"
                   destructive
-                  onConfirm={() => operations.processClosureRequest(c.id, { method: "None" })}
+                  onConfirm={() => operations.processClosureRequest(c.id)}
+                  success="Closure processed: account closed"
+                />
+              )}
+            </div>
+          ) : payoutSent ? (
+            <div className="space-y-4">
+              <p className="text-[13px]">
+                The payout has been sent: <strong>{fmtMoney(req.payoutAmount ?? 0)}</strong> by
+                Interac to <strong>{req.payoutEmail}</strong> (reference {req.payoutReference}).
+                Completing closes the savings goals, cancels the {sub?.plan ?? "current"}{" "}
+                subscription with no refund, inactivates every card and closes the account. This
+                runs once and cannot be repeated.
+              </p>
+              {canLifecycle && (
+                <ActionDialog
+                  trigger={<Button variant="destructive">Process closure</Button>}
+                  title="Complete the closure"
+                  description="This is the final step. The payout was already sent in step 2, so no money moves in this step; the account closes, and the request cannot be processed again."
+                  confirmLabel="Process closure"
+                  destructive
+                  onConfirm={() => operations.processClosureRequest(c.id)}
                   success="Closure processed: account closed"
                 />
               )}
             </div>
           ) : (
             <div className="space-y-4">
-              <p className="text-[13px]">
-                Completing pays out <strong>{fmtMoney(live.total)}</strong> by Interac to{" "}
-                <strong>{payoutEmail || req.payoutEmail}</strong>
-                {method === "Manual" ? " (manual payout, reference below)" : " (automated)"}, closes
-                the savings goals, cancels the {sub?.plan ?? "current"} subscription with no refund,
-                inactivates every card and closes the account. This runs once and cannot be
-                repeated.
+              <p className="text-[13px] text-muted-foreground">
+                This step unlocks once the payout has been sent in step 2. The balance of{" "}
+                {fmtMoney(live.total)} has to go out by Interac before the account can close.
               </p>
-              {method === "Manual" && (
-                <div className="max-w-sm space-y-1">
-                  <Label htmlFor="manual-ref">Interac reference of the manual payout</Label>
-                  <Input
-                    id="manual-ref"
-                    value={manualRef}
-                    onChange={(e) => setManualRef(e.target.value)}
-                    placeholder="e.g. INT-2026-88412"
-                    disabled={!canLifecycle}
-                  />
-                </div>
-              )}
-              {canLifecycle && (
-                <ActionDialog
-                  trigger={<Button variant="destructive">Process closure</Button>}
-                  title="Complete the closure"
-                  description={`This is the final step. ${method === "Manual" ? `The manual payout reference ${manualRef || "(not entered yet)"} will be recorded on the closure.` : "The Interac payout will be sent now."} The account closes in the same step, and the request cannot be processed again.`}
-                  confirmLabel="Process closure"
-                  destructive
-                  onConfirm={() =>
-                    operations.processClosureRequest(c.id, {
-                      method,
-                      payoutReference: method === "Manual" ? manualRef : undefined,
-                      payoutEmail: payoutEmail || req.payoutEmail,
-                    })
-                  }
-                  success="Closure processed: account closed"
-                />
-              )}
+              <Button variant="destructive" disabled>
+                Process closure
+              </Button>
             </div>
           )}
         </Panel>

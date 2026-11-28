@@ -312,6 +312,70 @@ function liftRestriction(customerId: string, note: string) {
   });
 }
 
+/** Sends the customer's payable balances out by Interac e-Transfer and
+ * zeroes the accounts: one transfer, one debit transaction per account.
+ * Shared by the direct closure (which pays out as it closes) and step 2
+ * of closure-request processing (which pays out on its own, before the
+ * closure completes in step 3). Returns null when nothing is payable. */
+function sendInteracPayout(
+  d: DB,
+  customerId: string,
+  payoutEmail: string,
+): { total: number; reference: string } | null {
+  const payable = d.accounts.filter(
+    (a) =>
+      a.customerId === customerId &&
+      (a.accountStatus === "Active" || a.accountStatus === "Restricted") &&
+      (a.availableBalance ?? 0) > 0,
+  );
+  const total = payable.reduce((sum, a) => sum + (a.availableBalance ?? 0), 0);
+  if (total <= 0) return null;
+  const reference = `INT-${Math.floor(10000000 + Math.random() * 89999999)}`;
+  const ref = `TR-${Math.floor(510000 + Math.random() * 389999)}`;
+  const transferId = uid("trf");
+  d.transfers.unshift({
+    id: transferId,
+    transferType: "Interac",
+    senderCustomerId: customerId,
+    recipientCustomerId: null,
+    direction: "Outgoing",
+    counterpartyLabel: `Closure payout to ${payoutEmail}`,
+    sourceAccountId: payable[0].id,
+    amount: Math.round(total * 100) / 100,
+    currency: "CAD",
+    status: "Completed",
+    createdAt: now(),
+    providerReference: reference,
+    transactionReference: ref,
+    returnRequest: null,
+  });
+  for (const a of payable) {
+    const acc = d.accounts.find((y) => y.id === a.id)!;
+    const amount = acc.availableBalance ?? 0;
+    d.transactions.unshift({
+      id: uid("txn"),
+      customerId,
+      accountId: acc.id,
+      transactionReference: ref,
+      transactionType: "Interac Sent",
+      description: "Account closure payout",
+      direction: "debit",
+      amount,
+      currency: "CAD",
+      status: "Completed",
+      timestamp: now(),
+      completedAt: now(),
+      providerReference: reference,
+      paymentRail: "Interac",
+      transferId,
+      notes: [],
+    });
+    acc.availableBalance = 0;
+    acc.ledgerBalance = 0;
+  }
+  return { total: Math.round(total * 100) / 100, reference };
+}
+
 /** Closes a customer (product rule, user, 2026-11-17). Customer-requested
  * or bank-initiated. Any remaining balance is sent to the customer by
  * Interac e-Transfer, to an Interac email they chose or the one on their
@@ -323,7 +387,10 @@ function closeCustomer(
   customerId: string,
   input: { reason: string; note: string; payoutEmail: string },
   source: "Admin" | "Customer app request" = "Admin",
-  opts?: { payoutReference?: string; processingMethod?: "Automated" | "Manual" | "None" },
+  opts?: {
+    payoutAlreadySent?: { amount: number; reference: string | null };
+    processingMethod?: "Automated" | "None";
+  },
 ) {
   const c = getCustomer(customerId);
   authorize("customers.lifecycle", "Close customer", "Customers", "Customer", customerId, name(c));
@@ -360,55 +427,18 @@ function closeCustomer(
     );
   setState((d) => {
     const x = d.customers.find((y) => y.id === customerId)!;
-    let payoutTransferId: string | null = null;
-    // For a manual payout the employee records the reference of the
-    // Interac they sent outside the admin; otherwise one is generated.
+    // The payout either happens here, as part of the closure, or was
+    // already sent in step 2 of closure-request processing; in that
+    // case the balances are already zero and the closure just adopts
+    // the payout that was sent, never creating a second one.
     let payoutReference: string | null = null;
-    if (total > 0) {
-      payoutTransferId = uid("trf");
-      payoutReference =
-        opts?.payoutReference ?? `INT-${Math.floor(10000000 + Math.random() * 89999999)}`;
-      const ref = `TR-${Math.floor(510000 + Math.random() * 389999)}`;
-      d.transfers.unshift({
-        id: payoutTransferId,
-        transferType: "Interac",
-        senderCustomerId: customerId,
-        recipientCustomerId: null,
-        direction: "Outgoing",
-        counterpartyLabel: `Closure payout to ${payoutEmail}`,
-        sourceAccountId: payable[0].id,
-        amount: Math.round(total * 100) / 100,
-        currency: "CAD",
-        status: "Completed",
-        createdAt: now(),
-        providerReference: payoutReference,
-        transactionReference: ref,
-        returnRequest: null,
-      });
-      for (const a of payable) {
-        const acc = d.accounts.find((y) => y.id === a.id)!;
-        const amount = acc.availableBalance ?? 0;
-        d.transactions.unshift({
-          id: uid("txn"),
-          customerId,
-          accountId: acc.id,
-          transactionReference: ref,
-          transactionType: "Interac Sent",
-          description: "Account closure payout",
-          direction: "debit",
-          amount,
-          currency: "CAD",
-          status: "Completed",
-          timestamp: now(),
-          completedAt: now(),
-          providerReference: payoutReference,
-          paymentRail: "Interac",
-          transferId: payoutTransferId,
-          notes: [],
-        });
-        acc.availableBalance = 0;
-        acc.ledgerBalance = 0;
-      }
+    let paidTotal = total;
+    if (opts?.payoutAlreadySent) {
+      payoutReference = opts.payoutAlreadySent.reference;
+      paidTotal = opts.payoutAlreadySent.amount;
+    } else if (total > 0) {
+      const sent = sendInteracPayout(d, customerId, payoutEmail);
+      payoutReference = sent?.reference ?? null;
     }
     for (const a of d.accounts) {
       if (a.customerId === customerId && a.accountStatus !== "Closed") {
@@ -474,8 +504,8 @@ function closeCustomer(
       note: input.note.trim(),
       closedBy: d.currentEmployeeId,
       closedAt: now(),
-      payoutEmail: total > 0 ? payoutEmail : null,
-      payoutAmount: Math.round(total * 100) / 100,
+      payoutEmail: paidTotal > 0 ? payoutEmail : null,
+      payoutAmount: Math.round(paidTotal * 100) / 100,
       source,
       previousStatus: returnStatus,
     };
@@ -507,8 +537,8 @@ function closeCustomer(
       outcome: "Success",
       details:
         `${input.reason}. ` +
-        (total > 0
-          ? `Remaining balance of $${total.toFixed(2)} paid out by Interac to ${payoutEmail} (savings goal funds included via Sense Save). `
+        (paidTotal > 0
+          ? `Remaining balance of $${paidTotal.toFixed(2)} paid out by Interac to ${payoutEmail} (savings goal funds included via Sense Save). `
           : "Balances were already zero. ") +
         `${goalsClosed} goal(s) closed, ${cardsInactivated} card(s) inactivated, subscription cancelled without refund. ${input.note.trim()}`,
       before: { customerStatus: c.customerStatus },
@@ -518,8 +548,8 @@ function closeCustomer(
       d,
       customerId,
       "Profile",
-      total > 0
-        ? `Account closed (${input.reason}); $${total.toFixed(2)} paid out by Interac to ${payoutEmail}`
+      paidTotal > 0
+        ? `Account closed (${input.reason}); $${paidTotal.toFixed(2)} paid out by Interac to ${payoutEmail}`
         : `Account closed (${input.reason})`,
     );
   });
@@ -584,25 +614,100 @@ function assignClosureRequest(customerId: string, employeeId: string, note: stri
   });
 }
 
-/** Final step of processing a closure the customer requested in the app
- * (product rule, user, 2026-11-23, stepped 2026-11-24). The payout is
- * either Automated (the system sends the Interac when this runs) or
- * Manual (the assignee sent it outside the admin and records its
- * reference here; the closure then records that payout and does not
- * create a second one). When the balance is zero there is no payout:
- * the None method just confirms the closure, and it is rejected while
- * any balance remains payable. One-time by construction: the request
- * must be Pending or In Progress, processing marks it Processed inside
- * the closure itself, and a closed customer cannot be closed again, so
- * no path can produce a duplicate payout. */
-function processClosureRequest(
+/** Step 2 of processing a closure request (product rule, user,
+ * 2026-11-28): the payout is sent on its own, by Interac, always
+ * automatically; there is no manual payout and no method to choose.
+ * The employee confirms the payout email (correcting it if the
+ * customer gave a wrong one; the correction is recorded) and can set
+ * a security answer for a customer who does not have Interac
+ * autodeposit. Sending zeroes the balances but does NOT close the
+ * account: step 3 completes the closure, and it stays locked until
+ * the payout has been sent. One-time: an already-sent payout is
+ * rejected, so the customer can never be paid twice. */
+function sendClosurePayout(
   customerId: string,
-  input: {
-    method: "Automated" | "Manual" | "None";
-    payoutReference?: string;
-    payoutEmail?: string;
-  },
+  input: { payoutEmail: string; securityAnswer?: string },
 ) {
+  const c = getCustomer(customerId);
+  authorize(
+    "customers.lifecycle",
+    "Send closure payout",
+    "Customers",
+    "Customer",
+    customerId,
+    name(c),
+  );
+  const req = c.closureRequest;
+  if (!req) throw new RuleError("This customer has no closure request.");
+  if (req.status === "Pending")
+    throw new RuleError("Assign the request in step 1 before sending the payout.");
+  if (req.status !== "In Progress")
+    throw new RuleError(`This closure request is already ${req.status.toLowerCase()}.`);
+  if (req.payoutSentAt)
+    throw new RuleError(
+      `The payout for this request was already sent${req.payoutReference ? ` (Interac reference ${req.payoutReference})` : ""}. It cannot be sent twice.`,
+    );
+  if (c.customerStatus === "Closed") throw new RuleError("This customer is already closed.");
+  const payoutEmail = input.payoutEmail.trim() || req.payoutEmail;
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(payoutEmail))
+    throw new RuleError("A valid Interac email is required to send the payout.");
+  const securityAnswer = input.securityAnswer?.trim() ?? "";
+  if (securityAnswer && securityAnswer.length < 3)
+    throw new RuleError(
+      "The security answer needs at least 3 characters, or leave it empty for a customer with autodeposit.",
+    );
+  if (payableBalance(getState().accounts, customerId) <= 0.009)
+    throw new RuleError(
+      "There is no balance to pay out. A zero-balance closure skips this step: complete it in step 3.",
+    );
+  setState((d) => {
+    const x = d.customers.find((y) => y.id === customerId)!;
+    const sent = sendInteracPayout(d, customerId, payoutEmail);
+    if (!sent) return;
+    const corrected = payoutEmail !== req.payoutEmail;
+    x.closureRequest = {
+      ...x.closureRequest!,
+      payoutEmail,
+      payoutSentAt: now(),
+      payoutSentBy: d.currentEmployeeId,
+      payoutAmount: sent.total,
+      payoutReference: sent.reference,
+      payoutSecurityAnswer: securityAnswer || null,
+    };
+    x.updatedAt = now();
+    pushAudit(d, {
+      action: "Closure payout sent",
+      module: "Customers",
+      entityType: "Customer",
+      entityId: customerId,
+      entityLabel: name(x),
+      outcome: "Success",
+      details:
+        `Closure payout of $${sent.total.toFixed(2)} sent by Interac to ${payoutEmail} (reference ${sent.reference})` +
+        (securityAnswer
+          ? ", with a security answer set for a customer without autodeposit"
+          : ", no security answer (autodeposit)") +
+        (corrected ? `. Payout email corrected from ${req.payoutEmail} to ${payoutEmail}` : "") +
+        ". The account is not closed yet: step 3 completes the closure.",
+    });
+    activity(
+      d,
+      customerId,
+      "Profile",
+      `Closure payout of $${sent.total.toFixed(2)} sent by Interac to ${payoutEmail}`,
+    );
+  });
+}
+
+/** Final step of processing a closure the customer requested in the app
+ * (product rule, user, 2026-11-23, stepped 2026-11-24, payout split
+ * into its own step 2026-11-28). The closure completes only once the
+ * payout has been sent in step 2, or straight away when the balance
+ * is zero and there is nothing to pay out. The closure adopts the
+ * step-2 payout and never creates a second one. One-time: the
+ * request must still be open, and a closed customer cannot be closed
+ * again. */
+function processClosureRequest(customerId: string) {
   const c = getCustomer(customerId);
   authorize(
     "customers.lifecycle",
@@ -620,41 +725,33 @@ function processClosureRequest(
     );
   if (req.status === "Cancelled")
     throw new RuleError("This closure request was cancelled and can no longer be processed.");
+  if (req.status === "Pending")
+    throw new RuleError("Assign the request in step 1 before completing the closure.");
   if (c.customerStatus === "Closed") throw new RuleError("This customer is already closed.");
-  const manualRef = input.payoutReference?.trim() ?? "";
-  if (input.method === "Manual" && manualRef.length < 4)
-    throw new RuleError(
-      "Enter the Interac reference of the manual payout, so the closure can be matched to it and never paid twice.",
-    );
-  // Zero-balance closures have no payout at all (product rule, user,
-  // 2026-11-24): the None method skips Interac entirely and only
-  // confirms the closure. It is only valid while nothing is payable,
-  // using the same payableBalance definition the closure itself pays.
+  // The payout goes first (user, 2026-11-28): while a balance is still
+  // payable and no payout has been sent, step 3 stays locked. A zero
+  // balance needs no payout at all and completes straight away.
   const livePayable = payableBalance(getState().accounts, customerId);
-  if (input.method === "None" && livePayable > 0.009)
+  if (!req.payoutSentAt && livePayable > 0.009)
     throw new RuleError(
-      "This customer still has a balance to pay out, so the closure needs a payout method (Automated or Manual).",
+      "Send the payout in step 2 before completing the closure. The closure stays locked until the balance has been paid out by Interac.",
     );
-  const payoutEmail = input.payoutEmail?.trim() || req.payoutEmail;
   const note =
     `Processed the closure requested in the app on ${fmtDay(req.requestedAt)}. ` +
     `Reason given: ${req.reason}.` +
     (req.feedback ? ` Feedback: "${req.feedback}"` : "") +
-    (input.method === "None"
-      ? " No payout was needed: the balance was zero when the closure was processed."
-      : input.method === "Manual"
-        ? ` Payout sent manually outside the admin; Interac reference ${manualRef}.`
-        : " Payout sent automatically by Interac.") +
-    (input.method !== "None" && payoutEmail !== req.payoutEmail
-      ? ` Payout email corrected from ${req.payoutEmail} to ${payoutEmail}.`
-      : "");
+    (req.payoutSentAt
+      ? ` Payout of $${(req.payoutAmount ?? 0).toFixed(2)} sent by Interac to ${req.payoutEmail} in step 2 (reference ${req.payoutReference ?? "recorded"}).`
+      : " No payout was needed: the balance was zero when the closure was processed.");
   closeCustomer(
     customerId,
-    { reason: "Customer request", note, payoutEmail },
+    { reason: "Customer request", note, payoutEmail: req.payoutEmail },
     "Customer app request",
     {
-      processingMethod: input.method,
-      payoutReference: input.method === "Manual" ? manualRef : undefined,
+      processingMethod: req.payoutSentAt ? "Automated" : "None",
+      payoutAlreadySent: req.payoutSentAt
+        ? { amount: req.payoutAmount ?? 0, reference: req.payoutReference }
+        : undefined,
     },
   );
 }
@@ -2637,6 +2734,7 @@ export const localOperations: OperationsService = {
   requestAccountIssuance: asAsync(requestAccountIssuance),
   simulateIssuanceResult: asAsync(simulateIssuanceResult),
   completeSetup: asAsync(completeSetup),
+  sendClosurePayout: asAsync(sendClosurePayout),
   addTransactionNote: asAsync(addTransactionNote),
   requestTransferReturn: asAsync(requestTransferReturn),
   recordReturnOutcome: asAsync(recordReturnOutcome),

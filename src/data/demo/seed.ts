@@ -31,7 +31,7 @@ export const DEMO_NOW = new Date("2026-10-28T16:00:00Z").getTime();
  * data changes shape or content in a way saved browser data must not
  * keep: stored datasets with any other version are discarded and
  * reseeded on load. */
-export const DATASET_VERSION = 14;
+export const DATASET_VERSION = 15;
 const H = 3600_000;
 const D = 24 * H;
 const iso = (ms: number) => new Date(ms).toISOString();
@@ -2080,6 +2080,10 @@ export function buildSeed(): DB {
       assignedBy: s.leaving.assignedTo ? "emp_01" : null,
       processingMethod: null,
       payoutReference: null,
+      payoutSentAt: null,
+      payoutSentBy: null,
+      payoutAmount: null,
+      payoutSecurityAnswer: null,
       resolvedAt: null,
       resolvedBy: null,
       resolutionNote: null,

@@ -61,14 +61,25 @@ export interface ClosureRequest {
   assignedTo: string | null;
   assignedAt: string | null;
   assignedBy: string | null;
-  /** How the payout was made when the request was processed: sent by
-   * the system (Automated), sent outside the admin by the assignee and
-   * recorded here (Manual), or None when the balance was zero and no
-   * payout was needed at all. */
-  processingMethod: "Automated" | "Manual" | "None" | null;
-  /** Interac reference of the payout: generated for automated payouts,
-   * recorded by the employee for a manual one. */
+  /** How the closure was completed: Automated when a balance payout
+   * was sent by Interac in step 2 of processing (the payout is always
+   * automatic; there is no manual payout), or None when the balance
+   * was zero and no payout was needed at all. */
+  processingMethod: "Automated" | "None" | null;
+  /** Interac reference of the payout sent in step 2. */
   payoutReference: string | null;
+  /** Step 2 of processing sends the payout on its own, before the
+   * closure completes in step 3 (user, 2026-11-28): when it was sent,
+   * who sent it, and how much. Null until the payout has been sent.
+   * Step 3 cannot complete while a balance is still payable and the
+   * payout has not been sent. */
+  payoutSentAt: string | null;
+  payoutSentBy: string | null;
+  payoutAmount: number | null;
+  /** Security answer recorded with the payout, for a customer who
+   * does not have Interac autodeposit: they answer it to deposit the
+   * payout. Null when no answer was set (autodeposit). */
+  payoutSecurityAnswer: string | null;
   resolvedAt: string | null;
   resolvedBy: string | null;
   /** For a cancelled request, why it was closed without closing the

@@ -92,22 +92,21 @@ export interface OperationsService {
   /** Step 1 of processing: assigns an app closure request to an
    * employee and moves it to In Progress. Pays out nothing. */
   assignClosureRequest(customerId: string, employeeId: string, note: string): Promise<void>;
-  /** Final step of processing a closure the customer requested in the
-   * app. Automated: the system sends the Interac payout as part of the
-   * closure. Manual: the assignee already sent it outside the admin and
-   * records its Interac reference, which the closure adopts instead of
-   * creating a second payout. None: the balance is zero, so there is no
-   * payout and the step only confirms the closure; rejected when a
-   * balance remains. One-time: rejects unless the request is still
-   * open, so a payout can never be duplicated. */
-  processClosureRequest(
+  /** Step 2 of processing: sends the balance payout by Interac, on its
+   * own, before the closure completes. Always automatic; there is no
+   * manual payout. A security answer can be set for a customer who
+   * does not have Interac autodeposit. One-time: an already-sent
+   * payout is rejected, so the customer can never be paid twice. */
+  sendClosurePayout(
     customerId: string,
-    input: {
-      method: "Automated" | "Manual" | "None";
-      payoutReference?: string;
-      payoutEmail?: string;
-    },
+    input: { payoutEmail: string; securityAnswer?: string },
   ): Promise<void>;
+  /** Final step of processing a closure the customer requested in the
+   * app. Completes only once the payout has been sent in step 2, or
+   * straight away when the balance is zero and there is nothing to
+   * pay out. The closure adopts the step-2 payout and never creates a
+   * second one. One-time: rejects unless the request is still open. */
+  processClosureRequest(customerId: string): Promise<void>;
   /** Cancels an open app closure request without closing the account. */
   cancelClosureRequest(customerId: string, note: string): Promise<void>;
   reactivateCustomer(customerId: string, note: string): Promise<void>;
