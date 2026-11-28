@@ -191,19 +191,6 @@ export interface Transaction {
 
 export type TransferType = "P2P" | "Interac" | "Account-to-Account";
 
-/** RenPay return request (Revolut model): a completed internal transfer
- * cannot be cancelled or reversed. Renda asks the recipient to return the
- * funds on the sender's behalf; money moves only with the recipient's
- * consent, recorded as the request's outcome. */
-export interface ReturnRequest {
-  status: "Requested" | "Returned" | "Declined" | "No Response";
-  requestedAt: string;
-  requestedBy: string;
-  note: string;
-  resolvedAt: string | null;
-  resolutionNote: string | null;
-}
-
 export interface Transfer {
   id: string;
   transferType: TransferType;
@@ -219,7 +206,6 @@ export interface Transfer {
   createdAt: string;
   providerReference: string;
   transactionReference: string;
-  returnRequest: ReturnRequest | null;
 }
 
 export type CardDesign = "Classic" | "Blue Nova" | "Aqua Aura" | "Pearl Ivory";

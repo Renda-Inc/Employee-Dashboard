@@ -29,7 +29,7 @@ export const DEMO_NOW = new Date("2026-10-28T16:00:00Z").getTime();
  * data changes shape or content in a way saved browser data must not
  * keep: stored datasets with any other version are discarded and
  * reseeded on load. */
-export const DATASET_VERSION = 9;
+export const DATASET_VERSION = 10;
 const H = 3600_000;
 const D = 24 * H;
 const iso = (ms: number) => new Date(ms).toISOString();
@@ -1329,16 +1329,13 @@ export function buildSeed(): DB {
   // Transfers
   const actives = customers.filter((c) => c.customerStatus === "Active");
   let trN = 0;
-  const addTransfer = (
-    t: Omit<Transfer, "id" | "transactionReference" | "currency" | "returnRequest">,
-  ) => {
+  const addTransfer = (t: Omit<Transfer, "id" | "transactionReference" | "currency">) => {
     trN++;
     const ref = `TR-${String(510000 + trN * 17)}`;
     const tr: Transfer = {
       id: `trf_${String(trN).padStart(3, "0")}`,
       transactionReference: ref,
       currency: "CAD",
-      returnRequest: null,
       ...t,
     };
     transfers.push(tr);

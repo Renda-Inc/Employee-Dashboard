@@ -111,13 +111,6 @@ export interface OperationsService {
   /** Cancels an open app closure request without closing the account. */
   cancelClosureRequest(customerId: string, note: string): Promise<void>;
   reactivateCustomer(customerId: string, note: string): Promise<void>;
-  requestTransferReturn(transferId: string, note: string): Promise<void>;
-  recordReturnOutcome(
-    transferId: string,
-    outcome: "Returned" | "Declined" | "No Response",
-    note: string,
-  ): Promise<void>;
-  cancelInteracTransfer(transferId: string, reason: string): Promise<void>;
   resolveAlfieEvent(eventId: string, note: string): Promise<void>;
   reopenAlfieEvent(eventId: string, note: string): Promise<void>;
   // Support
