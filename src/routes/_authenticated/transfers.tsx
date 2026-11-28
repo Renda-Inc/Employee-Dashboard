@@ -76,7 +76,16 @@ function Transfers() {
     {
       key: "st",
       header: "Status",
-      cell: (t) => <StatusBadge status={t.status} />,
+      cell: (t) => (
+        <span className="inline-flex flex-col items-start gap-0.5">
+          <StatusBadge status={t.status} />
+          {t.returnRequest && (
+            <span className="text-[12px] text-muted-foreground">
+              Return {t.returnRequest.status.toLowerCase()}
+            </span>
+          )}
+        </span>
+      ),
       sort: (t) => t.status,
     },
   ];
@@ -171,7 +180,7 @@ function Transfers() {
     <>
       <PageHeader
         title="Payments & Transfers"
-        subtitle="View transfer records. Employees cannot initiate transfers from this dashboard, and Interac and RenPay transfers have no return, refund or cancellation option here."
+        subtitle="View transfer records. Employees cannot initiate transfers from this dashboard. Admins can cancel a pending Interac transfer, and can send a return request notice for a completed RenPay payment."
       />
       <TabBar tabs={TABS} value={tab} onChange={(t) => setTab(t)} counts={counts} />
       <DataTable

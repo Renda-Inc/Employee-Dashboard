@@ -191,6 +191,21 @@ export interface Transaction {
 
 export type TransferType = "P2P" | "Interac" | "Account-to-Account";
 
+/** Return request notice (user model, clarified 2026-11-28): a completed
+ * RenPay transfer cannot be cancelled, reversed or returned by an admin.
+ * What Renda can do is send the recipient a notice that the sender wants
+ * the money back. The recipient decides; if they return it, they send it
+ * themselves in the app. The admin only tracks the request and its
+ * outcome, it never moves the money. */
+export interface ReturnRequest {
+  status: "Requested" | "Returned" | "Declined" | "No Response";
+  requestedAt: string;
+  requestedBy: string;
+  note: string;
+  resolvedAt: string | null;
+  resolutionNote: string | null;
+}
+
 export interface Transfer {
   id: string;
   transferType: TransferType;
@@ -206,6 +221,7 @@ export interface Transfer {
   createdAt: string;
   providerReference: string;
   transactionReference: string;
+  returnRequest: ReturnRequest | null;
 }
 
 export type CardDesign = "Classic" | "Blue Nova" | "Aqua Aura" | "Pearl Ivory";

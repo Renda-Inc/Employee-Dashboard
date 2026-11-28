@@ -16,6 +16,7 @@ import {
 } from "@/components/common";
 import { StatusBadge } from "@/components/status/StatusBadge";
 import { NewCaseDialog } from "@/components/dialogs/NewCaseDialog";
+import { ActionDialog } from "@/components/dialogs/ActionDialog";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import {
@@ -159,12 +160,158 @@ function TxnDetail() {
               </p>
             )}
             <p className="mt-4 text-[13px] text-muted-foreground">
-              Transactions are never reversed, and historical statuses cannot be edited. Interac and
-              RenPay transfers have no return, refund or cancellation option in this admin: once
-              sent they are final, and the remedy for a disputed or mistaken transfer is an
-              investigation case.
+              Transactions are never reversed, and historical statuses cannot be edited. Admins can
+              cancel a pending Interac transfer, and for a completed RenPay payment they can send
+              the recipient a return request notice. Admins cannot return or refund a transfer that
+              has already been sent and accepted. Both are handled under Transfer actions.
             </p>
           </Panel>
+          {transfer && (
+            <Panel title="Transfer actions">
+              {transfer.transferType === "P2P" && transfer.status === "Completed" && (
+                <>
+                  <p className="text-[13px] text-muted-foreground">
+                    RenPay payments are instant and cannot be cancelled, reversed or returned by an
+                    admin once accepted. What Renda can do is send the recipient a notice that the
+                    sender wants the money back; the recipient decides, and if they return it they
+                    send it themselves in the app.
+                  </p>
+                  {!transfer.returnRequest && canInv && (
+                    <div className="mt-3">
+                      <ActionDialog
+                        trigger={<Button size="sm">Send return request to recipient</Button>}
+                        title="Send return request notice"
+                        description="This sends the recipient a notice that the sender wants the money back. It does not move any money: admins cannot return an accepted RenPay payment. The recipient decides whether to send it back themselves."
+                        reasonLabel="Why does the sender want it back?"
+                        minReason={5}
+                        onConfirm={(r) => operations.requestTransferReturn(transfer.id, r)}
+                        success="Return request notice sent"
+                        confirmLabel="Send notice"
+                      />
+                    </div>
+                  )}
+                  {transfer.returnRequest?.status === "Requested" && (
+                    <div className="mt-3 space-y-3">
+                      <p className="text-[14px]">
+                        <StatusBadge status="Requested" tone="warning" />{" "}
+                        <span className="text-muted-foreground">
+                          Return requested {fmtDateTime(transfer.returnRequest.requestedAt)} by{" "}
+                          {L.empName(transfer.returnRequest.requestedBy)}:{" "}
+                          {transfer.returnRequest.note}
+                        </span>
+                      </p>
+                      {canInv && (
+                        <div className="flex flex-wrap gap-2">
+                          <ActionDialog
+                            trigger={
+                              <Button size="sm" variant="outline">
+                                Recipient returned it
+                              </Button>
+                            }
+                            title="Record return received"
+                            description="The recipient sent the money back themselves, as their own payment in the app. Recording this outcome does not move any money in the admin; it closes the request."
+                            reasonLabel="How was it confirmed?"
+                            minReason={5}
+                            onConfirm={(r) =>
+                              operations.recordReturnOutcome(transfer.id, "Returned", r)
+                            }
+                            success="Outcome recorded"
+                            confirmLabel="Record outcome"
+                          />
+                          <ActionDialog
+                            trigger={
+                              <Button size="sm" variant="ghost">
+                                Recipient declined
+                              </Button>
+                            }
+                            title="Record return declined"
+                            description="The recipient refused to return the payment. Without their consent the funds cannot be retrieved by Renda, and the request closes."
+                            reasonLabel="What did the recipient say?"
+                            minReason={5}
+                            onConfirm={(r) =>
+                              operations.recordReturnOutcome(transfer.id, "Declined", r)
+                            }
+                            success="Outcome recorded"
+                            confirmLabel="Record decline"
+                          />
+                          <ActionDialog
+                            trigger={
+                              <Button size="sm" variant="ghost">
+                                No response
+                              </Button>
+                            }
+                            title="Close request: no response"
+                            description="The recipient did not respond. The request closes without the funds moving; a new request can be opened later."
+                            reasonLabel="Attempts made to reach them"
+                            minReason={5}
+                            onConfirm={(r) =>
+                              operations.recordReturnOutcome(transfer.id, "No Response", r)
+                            }
+                            success="Request closed"
+                            confirmLabel="Close request"
+                          />
+                        </div>
+                      )}
+                    </div>
+                  )}
+                  {transfer.returnRequest && transfer.returnRequest.status !== "Requested" && (
+                    <p className="mt-3 text-[14px]">
+                      <StatusBadge
+                        status={transfer.returnRequest.status}
+                        tone={transfer.returnRequest.status === "Returned" ? "success" : "neutral"}
+                      />{" "}
+                      <span className="text-muted-foreground">
+                        Closed {fmtDateTime(transfer.returnRequest.resolvedAt)}:{" "}
+                        {transfer.returnRequest.resolutionNote}
+                      </span>
+                    </p>
+                  )}
+                </>
+              )}
+              {transfer.transferType === "Interac" && transfer.status === "Pending" && (
+                <>
+                  <p className="text-[13px] text-muted-foreground">
+                    This Interac transfer is still pending: it has been sent but not yet accepted,
+                    which is the case when the recipient does not have autodeposit. Admins can
+                    cancel a pending Interac transfer; once it is accepted, they cannot.
+                  </p>
+                  {canInv && (
+                    <div className="mt-3">
+                      <ActionDialog
+                        trigger={
+                          <Button size="sm" variant="destructive">
+                            Cancel pending Interac transfer
+                          </Button>
+                        }
+                        title="Cancel pending Interac transfer"
+                        description="The transfer is cancelled before acceptance, and the pending transaction is cancelled with it. This cannot be done once the transfer is accepted."
+                        reasonLabel="Reason for cancellation"
+                        minReason={5}
+                        onConfirm={(r) => operations.cancelInteracTransfer(transfer.id, r)}
+                        success="Interac transfer cancelled"
+                        confirmLabel="Cancel transfer"
+                        destructive
+                      />
+                    </div>
+                  )}
+                </>
+              )}
+              {transfer.transferType === "Interac" && transfer.status !== "Pending" && (
+                <p className="text-[13px] text-muted-foreground">
+                  This Interac transfer is {transfer.status.toLowerCase()}. Admins can only cancel a
+                  pending Interac transfer. Once accepted, an Interac transfer can be refused or
+                  returned by the recipient through Interac; it cannot be refunded or returned by an
+                  admin.
+                </p>
+              )}
+              {transfer.transferType === "Account-to-Account" && (
+                <p className="text-[13px] text-muted-foreground">
+                  Account-to-account transfers move between the customer&apos;s own Renda accounts
+                  and are final once completed.
+                </p>
+              )}
+            </Panel>
+          )}
           <Panel title="Internal notes">
             {canInv && (
               <div className="mb-3 space-y-2">

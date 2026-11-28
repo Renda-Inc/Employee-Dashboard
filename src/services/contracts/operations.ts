@@ -111,6 +111,21 @@ export interface OperationsService {
   /** Cancels an open app closure request without closing the account. */
   cancelClosureRequest(customerId: string, note: string): Promise<void>;
   reactivateCustomer(customerId: string, note: string): Promise<void>;
+  /** Sends the recipient of a completed RenPay transfer a notice that the
+   * sender wants the money back. A notice only: admins cannot cancel,
+   * reverse or return a completed transfer, and recording an outcome
+   * never moves money. */
+  requestTransferReturn(transferId: string, note: string): Promise<void>;
+  recordReturnOutcome(
+    transferId: string,
+    outcome: "Returned" | "Declined" | "No Response",
+    note: string,
+  ): Promise<void>;
+  /** Cancels an Interac transfer that is still pending (not yet accepted).
+   * The only admin money action on a transfer; accepted Interac transfers
+   * can only be refused or returned by the recipient, never refunded or
+   * returned by an admin. */
+  cancelInteracTransfer(transferId: string, reason: string): Promise<void>;
   resolveAlfieEvent(eventId: string, note: string): Promise<void>;
   reopenAlfieEvent(eventId: string, note: string): Promise<void>;
   // Support

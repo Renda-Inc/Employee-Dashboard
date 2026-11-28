@@ -376,6 +376,7 @@ function closeCustomer(
         createdAt: now(),
         providerReference: payoutReference,
         transactionReference: ref,
+        returnRequest: null,
       });
       for (const a of payable) {
         const acc = d.accounts.find((y) => y.id === a.id)!;
@@ -1078,6 +1079,180 @@ function addTransactionNote(txId: string, text: string) {
 }
 
 /* ---------------- Transfers ---------------- */
+
+/** RenPay return requests are a NOTICE, not a money movement (user model,
+ * clarified 2026-11-28): a completed RenPay transfer is instant and can
+ * never be cancelled, reversed or returned by an admin. What Renda can do
+ * is send the recipient a notice that the sender wants the money back.
+ * The recipient decides; if they return it, they send it themselves in
+ * the app. In the exceptional case where money has to be moved back
+ * another way, engineers adjust the ledger directly, outside this admin. */
+function requestTransferReturn(transferId: string, note: string) {
+  const db = getState();
+  const tr = db.transfers.find((x) => x.id === transferId);
+  if (!tr) throw new RuleError("Transfer not found.");
+  getCustomer(tr.senderCustomerId);
+  authorize(
+    "transactions.investigate",
+    "Send RenPay return request notice",
+    "Payments & Transfers",
+    "Transfer",
+    transferId,
+    tr.transactionReference,
+  );
+  if (tr.transferType !== "P2P")
+    throw new RuleError("Return request notices apply to RenPay transfers only.");
+  if (tr.status !== "Completed")
+    throw new RuleError("Only a completed RenPay transfer can have a return requested.");
+  if (!tr.recipientCustomerId)
+    throw new RuleError("This transfer has no Renda recipient to notify.");
+  if (tr.returnRequest && tr.returnRequest.status === "Requested")
+    throw new RuleError("A return request is already open for this transfer.");
+  if (note.trim().length < 5)
+    throw new RuleError("Say why the return is being requested (at least 5 characters).");
+  setState((d) => {
+    const t = d.transfers.find((x) => x.id === transferId)!;
+    t.returnRequest = {
+      status: "Requested",
+      requestedAt: now(),
+      requestedBy: d.currentEmployeeId,
+      note: note.trim(),
+      resolvedAt: null,
+      resolutionNote: null,
+    };
+    pushAudit(d, {
+      action: "RenPay return notice sent",
+      module: "Payments & Transfers",
+      entityType: "Transfer",
+      entityId: transferId,
+      entityLabel: tr.transactionReference,
+      outcome: "Success",
+      details: `Notice sent to the recipient: the sender wants $${tr.amount.toFixed(2)} returned. A completed RenPay transfer cannot be cancelled, reversed or returned by an admin; the recipient decides whether to send it back. Reason: ${note.trim()}`,
+    });
+    activity(
+      d,
+      tr.senderCustomerId,
+      "Transfers",
+      `Return of RenPay payment ${tr.transactionReference} requested: the recipient has been notified`,
+    );
+    if (tr.recipientCustomerId)
+      activity(
+        d,
+        tr.recipientCustomerId,
+        "Transfers",
+        `Renda notified you that the sender of RenPay payment ${tr.transactionReference} wants it returned`,
+      );
+  });
+}
+
+/** Records how a RenPay return request ended. This NEVER moves money:
+ * recording "Returned" states that the recipient sent the money back
+ * themselves (in the app, as their own new payment). Admins cannot
+ * return an accepted transfer from here. */
+function recordReturnOutcome(
+  transferId: string,
+  outcome: "Returned" | "Declined" | "No Response",
+  note: string,
+) {
+  const db = getState();
+  const tr = db.transfers.find((x) => x.id === transferId);
+  if (!tr) throw new RuleError("Transfer not found.");
+  authorize(
+    "transactions.investigate",
+    "Record RenPay return outcome",
+    "Payments & Transfers",
+    "Transfer",
+    transferId,
+    tr.transactionReference,
+  );
+  if (!tr.returnRequest || tr.returnRequest.status !== "Requested")
+    throw new RuleError("There is no open return request for this transfer.");
+  if (note.trim().length < 5)
+    throw new RuleError("Record how the request ended (at least 5 characters).");
+  setState((d) => {
+    const t = d.transfers.find((x) => x.id === transferId)!;
+    t.returnRequest = {
+      ...t.returnRequest!,
+      status: outcome,
+      resolvedAt: now(),
+      resolutionNote: note.trim(),
+    };
+    pushAudit(d, {
+      action: `RenPay return ${outcome.toLowerCase()}`,
+      module: "Payments & Transfers",
+      entityType: "Transfer",
+      entityId: transferId,
+      entityLabel: tr.transactionReference,
+      outcome: "Success",
+      details:
+        outcome === "Returned"
+          ? `The recipient returned $${tr.amount.toFixed(2)} themselves, as their own payment. No money was moved by this admin action. ${note.trim()}`
+          : `Return request closed: ${outcome}. No money moved. ${note.trim()}`,
+    });
+    activity(
+      d,
+      tr.senderCustomerId,
+      "Transfers",
+      outcome === "Returned"
+        ? `RenPay payment ${tr.transactionReference} was returned by the recipient`
+        : `Return request for RenPay payment ${tr.transactionReference} closed: ${outcome}`,
+    );
+  });
+}
+
+/** Interac e-Transfers can be cancelled while they are still pending
+ * (sent but not yet accepted, which is the case when the recipient does
+ * not have autodeposit). That is the one money action admins have on a
+ * transfer: Interac transfers are never "refunded" from here, and once
+ * one is accepted it can only be refused or returned by the recipient
+ * through Interac, not by an admin. Cancelling flips the transfer and
+ * its pending transactions to Canceled; releasing any hold the pending
+ * send placed on the sender's available balance is the backend's job
+ * (see the backend handoff), because balances here are ledger state,
+ * not something this action recomputes. */
+function cancelInteracTransfer(transferId: string, reason: string) {
+  const db = getState();
+  const tr = db.transfers.find((x) => x.id === transferId);
+  if (!tr) throw new RuleError("Transfer not found.");
+  authorize(
+    "transactions.investigate",
+    "Cancel pending Interac transfer",
+    "Payments & Transfers",
+    "Transfer",
+    transferId,
+    tr.transactionReference,
+  );
+  if (tr.transferType !== "Interac")
+    throw new RuleError("Only Interac transfers can be cancelled, and only while pending.");
+  if (tr.status !== "Pending")
+    throw new RuleError(
+      `This Interac transfer is ${tr.status.toLowerCase()} and can no longer be cancelled.`,
+    );
+  if (reason.trim().length < 5)
+    throw new RuleError("Provide a reason for the cancellation (at least 5 characters).");
+  setState((d) => {
+    const t = d.transfers.find((x) => x.id === transferId)!;
+    t.status = "Canceled";
+    for (const tx of d.transactions) {
+      if (tx.transferId === transferId && tx.status === "Pending") tx.status = "Canceled";
+    }
+    pushAudit(d, {
+      action: "Pending Interac transfer cancelled",
+      module: "Payments & Transfers",
+      entityType: "Transfer",
+      entityId: transferId,
+      entityLabel: tr.transactionReference,
+      outcome: "Success",
+      details: `Cancelled while still pending, before acceptance or deposit. Reason: ${reason.trim()}`,
+    });
+    activity(
+      d,
+      tr.senderCustomerId,
+      "Transfers",
+      `Pending Interac transfer ${tr.transactionReference} cancelled`,
+    );
+  });
+}
 
 /* ---------------- Alfie events ---------------- */
 
@@ -2396,6 +2571,9 @@ export const localOperations: OperationsService = {
   simulateIssuanceResult: asAsync(simulateIssuanceResult),
   completeSetup: asAsync(completeSetup),
   addTransactionNote: asAsync(addTransactionNote),
+  requestTransferReturn: asAsync(requestTransferReturn),
+  recordReturnOutcome: asAsync(recordReturnOutcome),
+  cancelInteracTransfer: asAsync(cancelInteracTransfer),
   resolveAlfieEvent: asAsync(resolveAlfieEvent),
   reopenAlfieEvent: asAsync(reopenAlfieEvent),
   createSupportCase: asAsync(createSupportCase),
