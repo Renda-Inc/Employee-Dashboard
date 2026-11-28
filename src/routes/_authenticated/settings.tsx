@@ -145,7 +145,7 @@ function Settings() {
               />
             </div>
             <div className="space-y-1">
-              <Label htmlFor="sup">Support first-response SLA (hours)</Label>
+              <Label htmlFor="sup">Support first-action SLA (hours)</Label>
               <Input
                 id="sup"
                 type="number"
@@ -164,6 +164,12 @@ function Settings() {
               />
             </div>
           </div>
+          <p className="mt-3 text-[13px] text-muted-foreground">
+            The two SLA values are placeholders for now: SLA tracking is being set up in the
+            backend, and until it lands these values have no effect on any queue or case. Once the
+            backend exposes overdue flags, the admin will read them from there. If we decide not to
+            proceed, these two fields come out.
+          </p>
           <p className="mt-3 text-[13px] text-muted-foreground">
             When a Plus renewal charge fails, the plan stays active and the billing system retries
             the fee for the rest of the billing month. If it is still unpaid at the new billing
