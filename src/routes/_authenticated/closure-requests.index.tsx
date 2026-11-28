@@ -69,10 +69,17 @@ function ClosureRequests() {
 
   if (!allowed) return <NoAccess what="closure requests" />;
 
+  // Alignment pass (2026-11-28): every data column is sortable (so the
+  // header row carries the same sort affordance throughout), every cell
+  // is top-aligned (so single-line cells share the customer name's
+  // baseline instead of floating mid-cell), and the Feedback column is
+  // gone from the list: it was the widest column and the main reason
+  // the table overflowed its card. Feedback is on the request itself.
   const cols: Column<Customer>[] = [
     {
       key: "name",
       header: "Customer",
+      className: "align-top",
       // Plain text, no profile link: selecting anywhere on the row opens
       // the closure request itself. The profile is one explicit click
       // away in the last column instead.
@@ -92,30 +99,21 @@ function ClosureRequests() {
     {
       key: "requested",
       header: "Requested",
+      className: "align-top",
       cell: (c) => fmtDate(c.closureRequest!.requestedAt),
       sort: (c) => c.closureRequest!.requestedAt,
     },
     {
       key: "reason",
       header: "Reason for leaving",
+      className: "align-top",
       cell: (c) => c.closureRequest!.reason,
-    },
-    {
-      key: "feedback",
-      header: "Feedback",
-      cell: (c) => (
-        <span className="text-muted-foreground">
-          {c.closureRequest!.feedback
-            ? c.closureRequest!.feedback.length > 60
-              ? `${c.closureRequest!.feedback.slice(0, 60)}…`
-              : c.closureRequest!.feedback
-            : "None given"}
-        </span>
-      ),
+      sort: (c) => c.closureRequest!.reason,
     },
     {
       key: "total",
-      header: "Balance when requested",
+      header: "Balance at request",
+      className: "align-top",
       cell: (c) =>
         c.closureRequest!.balances.total > 0 ? fmtMoney(c.closureRequest!.balances.total) : "None",
       sort: (c) => c.closureRequest!.balances.total,
@@ -123,26 +121,40 @@ function ClosureRequests() {
     {
       key: "email",
       header: "Payout email",
-      cell: (c) => <span className="text-muted-foreground">{c.closureRequest!.payoutEmail}</span>,
+      className: "align-top",
+      cell: (c) => (
+        <span
+          className="block max-w-52 truncate text-muted-foreground"
+          title={c.closureRequest!.payoutEmail}
+        >
+          {c.closureRequest!.payoutEmail}
+        </span>
+      ),
+      sort: (c) => c.closureRequest!.payoutEmail,
     },
     {
       key: "status",
       header: "Status",
+      className: "align-top",
       cell: (c) => <StatusBadge status={c.closureRequest!.status} />,
+      sort: (c) => c.closureRequest!.status,
     },
     {
       key: "assignee",
       header: "Assigned to",
+      className: "align-top",
       cell: (c) =>
         c.closureRequest!.assignedTo ? (
           L.empName(c.closureRequest!.assignedTo)
         ) : (
           <span className="text-muted-foreground">Unassigned</span>
         ),
+      sort: (c) => (c.closureRequest!.assignedTo ? L.empName(c.closureRequest!.assignedTo) : ""),
     },
     {
       key: "profile",
       header: "",
+      className: "align-top",
       cell: (c) => (
         <Button
           variant="outline"

@@ -121,11 +121,11 @@ function ClosureRequestDetail() {
     <>
       <Link
         to="/closure-requests"
-        className="mb-4 inline-flex items-center gap-1.5 text-[13px] text-muted-foreground hover:text-foreground"
+        className="mb-6 inline-flex items-center gap-1.5 text-[14px] text-muted-foreground hover:text-foreground"
       >
         <ArrowLeft className="size-4" /> All closure requests
       </Link>
-      <div className="mb-6 flex flex-wrap items-start justify-between gap-4 border-b pb-7">
+      <div className="mb-6 flex flex-wrap items-center justify-between gap-4 border-b pb-7">
         <div className="flex items-center gap-3.5">
           <Avatar name={fullName(c)} size="lg" />
           <div>
@@ -182,44 +182,42 @@ function ClosureRequestDetail() {
 
       <div className="space-y-6">
         <Panel title="Request summary">
-          <div className="grid gap-6 lg:grid-cols-3">
-            <KV
-              cols={1}
-              items={[
-                ["Requested", fmtDateTime(req.requestedAt)],
-                ["Reason for leaving", req.reason],
-                ["Feedback", req.feedback || "None given"],
-                ["Payout email chosen by customer", req.payoutEmail],
-              ]}
-            />
-            <KV
-              cols={1}
-              items={[
-                ["Smart Spend, when requested", fmtMoney(req.balances.smartSpend)],
-                ["Sense Save, when requested", fmtMoney(req.balances.senseSave)],
-                ["Of which in savings goals", fmtMoney(req.balances.goals)],
-                ["Total, when requested", fmtMoney(req.balances.total)],
-                ["Total balance now", fmtMoney(live.total)],
-              ]}
-            />
-            <KV
-              cols={1}
-              items={[
-                ["Request status", <StatusBadge key="rs" status={req.status} />],
-                ["Customer status", <StatusBadge key="cs" status={c.customerStatus} />],
-                ["Plan", sub ? `${sub.plan} (${sub.subscriptionStatus})` : "None"],
-                [
-                  "Assigned to",
-                  req.assignedTo
-                    ? `${L.empName(req.assignedTo)}${req.assignedAt ? ` since ${fmtDate(req.assignedAt)}` : ""}${req.assignedBy ? `, by ${L.empName(req.assignedBy)}` : ""}`
-                    : "Unassigned",
-                ],
-              ]}
-            />
-          </div>
+          {/* One grid, not three independent lists: rows line up across
+              the columns, and a taller value (a badge, wrapped text)
+              cannot push one column out of step with the others
+              (alignment pass, 2026-11-28). Items run row by row:
+              request facts, balances at request time, status. */}
+          <KV
+            cols={3}
+            items={[
+              ["Requested", fmtDateTime(req.requestedAt)],
+              ["Smart Spend, when requested", fmtMoney(req.balances.smartSpend)],
+              ["Request status", <StatusBadge key="rs" status={req.status} />],
+              ["Reason for leaving", req.reason],
+              ["Sense Save, when requested", fmtMoney(req.balances.senseSave)],
+              ["Customer status", <StatusBadge key="cs" status={c.customerStatus} />],
+              ["Feedback", req.feedback || "None given"],
+              ["Of which in savings goals", fmtMoney(req.balances.goals)],
+              ["Plan", sub ? `${sub.plan} (${sub.subscriptionStatus})` : "None"],
+              ["Payout email chosen by customer", req.payoutEmail],
+              ["Total, when requested", fmtMoney(req.balances.total)],
+              [
+                "Assigned to",
+                req.assignedTo
+                  ? `${L.empName(req.assignedTo)}${req.assignedAt ? ` since ${fmtDate(req.assignedAt)}` : ""}${req.assignedBy ? `, by ${L.empName(req.assignedBy)}` : ""}`
+                  : "Unassigned",
+              ],
+              ["Source", "Customer app"],
+              ["Total balance now", fmtMoney(live.total)],
+              ["Processing method", req.processingMethod ?? "Not chosen yet"],
+            ]}
+          />
         </Panel>
 
-        <Panel title={<StepHeading n={1} title="Assign" state={step > 1 ? "done" : "current"} />}>
+        <Panel
+          title={<StepHeading n={1} title="Assign" state={step > 1 ? "done" : "current"} />}
+          bodyClass="pl-[58px]"
+        >
           {open && canLifecycle ? (
             <div>
               {req.status === "In Progress" && req.assignedTo ? (
@@ -235,7 +233,7 @@ function ClosureRequestDetail() {
                   hand it to the employee who will handle it.
                 </p>
               )}
-              <div className="flex flex-wrap items-end gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 {db.currentEmployeeId && req.assignedTo !== db.currentEmployeeId && (
                   <Button
                     size="sm"
@@ -249,22 +247,20 @@ function ClosureRequestDetail() {
                     Assign to me
                   </Button>
                 )}
-                <div className="space-y-1">
-                  <Label htmlFor="assignee">Assign to</Label>
-                  <SelectField
-                    id="assignee"
-                    value={assigneeId}
-                    onChange={(e) => setAssigneeId(e.target.value)}
-                    className="h-9 w-56 rounded-md border bg-card px-2"
-                  >
-                    <option value="">Choose an employee…</option>
-                    {employees.map((e) => (
-                      <option key={e.id} value={e.id}>
-                        {e.name} · {e.role}
-                      </option>
-                    ))}
-                  </SelectField>
-                </div>
+                <SelectField
+                  id="assignee"
+                  aria-label="Assign to"
+                  value={assigneeId}
+                  onChange={(e) => setAssigneeId(e.target.value)}
+                  className="h-9 w-56 rounded-md border bg-card px-2"
+                >
+                  <option value="">Choose an employee…</option>
+                  {employees.map((e) => (
+                    <option key={e.id} value={e.id}>
+                      {e.name} · {e.role}
+                    </option>
+                  ))}
+                </SelectField>
                 <Button
                   size="sm"
                   variant="outline"
@@ -278,7 +274,7 @@ function ClosureRequestDetail() {
                 >
                   {req.assignedTo ? "Reassign" : "Assign"}
                 </Button>
-                <span className="mx-1 hidden h-6 w-px bg-border sm:block" />
+                <span className="mx-1 hidden h-9 w-px bg-border sm:block" />
                 <ActionDialog
                   trigger={
                     <Button size="sm" variant="ghost">
@@ -316,6 +312,7 @@ function ClosureRequestDetail() {
               state={step > 2 ? "done" : step === 2 ? "current" : "upcoming"}
             />
           }
+          bodyClass="pl-[58px]"
         >
           {req.status === "Pending" ? (
             <p className="text-[13px] text-muted-foreground">
@@ -408,6 +405,7 @@ function ClosureRequestDetail() {
               state={step === 3 ? "done" : step === 2 ? "current" : "upcoming"}
             />
           }
+          bodyClass="pl-[58px]"
         >
           {req.status === "Processed" ? (
             <p className="text-[13px] text-muted-foreground">
