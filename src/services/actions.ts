@@ -2,6 +2,7 @@
 // permission here (not just in the UI), enforces business rules and records an audit event.
 // Integrations (KYC, card processor, billing, manufacturer) are simulated.
 import type {
+  AccountStatus,
   AuditEvent,
   CardDesign,
   CaseCategory,
@@ -425,6 +426,19 @@ function closeCustomer(
     throw new RuleError(
       "A valid Interac email is required to pay out the remaining balance before closing.",
     );
+  // A payout already sent in step 2 of an open closure request is
+  // adopted into the closure record (amount, email, reference), even
+  // when the closure itself is a direct admin close from the profile:
+  // the records must tell one story about the same payment, and the
+  // step-2 reference must never be overwritten with nothing (audit
+  // fix, user, 2026-11-28).
+  const step2 =
+    !opts?.payoutAlreadySent &&
+    c.closureRequest &&
+    (c.closureRequest.status === "Pending" || c.closureRequest.status === "In Progress") &&
+    c.closureRequest.payoutSentAt
+      ? c.closureRequest
+      : null;
   setState((d) => {
     const x = d.customers.find((y) => y.id === customerId)!;
     // The payout either happens here, as part of the closure, or was
@@ -433,12 +447,24 @@ function closeCustomer(
     // the payout that was sent, never creating a second one.
     let payoutReference: string | null = null;
     let paidTotal = total;
+    let effectivePayoutEmail = payoutEmail;
     if (opts?.payoutAlreadySent) {
       payoutReference = opts.payoutAlreadySent.reference;
       paidTotal = opts.payoutAlreadySent.amount;
+    } else if (step2) {
+      payoutReference = step2.payoutReference;
+      paidTotal = step2.payoutAmount ?? 0;
+      effectivePayoutEmail = step2.payoutEmail ?? payoutEmail;
     } else if (total > 0) {
       const sent = sendInteracPayout(d, customerId, payoutEmail);
       payoutReference = sent?.reference ?? null;
+    }
+    // Record every account's status as it stands, so a reactivation
+    // can restore each account to its last known status.
+    const accountStatuses: Record<string, AccountStatus> = {};
+    for (const a of d.accounts) {
+      if (a.customerId === customerId && a.accountStatus !== "Closed")
+        accountStatuses[a.id] = a.accountStatus;
     }
     for (const a of d.accounts) {
       if (a.customerId === customerId && a.accountStatus !== "Closed") {
@@ -504,10 +530,11 @@ function closeCustomer(
       note: input.note.trim(),
       closedBy: d.currentEmployeeId,
       closedAt: now(),
-      payoutEmail: paidTotal > 0 ? payoutEmail : null,
+      payoutEmail: paidTotal > 0 ? effectivePayoutEmail : null,
       payoutAmount: Math.round(paidTotal * 100) / 100,
       source,
       previousStatus: returnStatus,
+      accountStatuses,
     };
     // A direct admin close also fulfils an open app closure request,
     // so the request can never be processed a second time afterwards.
@@ -517,14 +544,16 @@ function closeCustomer(
         status: "Processed",
         resolvedAt: now(),
         resolvedBy: d.currentEmployeeId,
-        processingMethod: opts?.processingMethod ?? "Automated",
+        processingMethod: opts?.processingMethod ?? (paidTotal > 0 ? "Automated" : "None"),
         payoutReference,
         resolutionNote:
           source === "Customer app request"
             ? total > 0
               ? "Processed from the admin panel: balance paid out by Interac and account closed."
               : "Processed from the admin panel: no balance to pay out, account closed."
-            : "Fulfilled by a direct admin closure.",
+            : step2
+              ? "Fulfilled by a direct admin closure; the payout was already sent in step 2 of this request and is adopted into the closure record."
+              : "Fulfilled by a direct admin closure.",
       };
     }
     x.updatedAt = now();
@@ -538,7 +567,7 @@ function closeCustomer(
       details:
         `${input.reason}. ` +
         (paidTotal > 0
-          ? `Remaining balance of $${paidTotal.toFixed(2)} paid out by Interac to ${payoutEmail} (savings goal funds included via Sense Save). `
+          ? `Remaining balance of $${paidTotal.toFixed(2)} paid out by Interac to ${effectivePayoutEmail} (savings goal funds included via Sense Save). `
           : "Balances were already zero. ") +
         `${goalsClosed} goal(s) closed, ${cardsInactivated} card(s) inactivated, subscription cancelled without refund. ${input.note.trim()}`,
       before: { customerStatus: c.customerStatus },
@@ -801,11 +830,15 @@ function cancelClosureRequest(customerId: string, note: string) {
 }
 
 /** Reactivates a closed customer after a successful appeal (product
- * rule, user, 2026-11-17): Compliance only, and only inside the
- * reactivation window. Accounts reopen at zero balance; cards stay
- * inactive and the subscription stays cancelled, so the customer starts
- * clean. After the window, closure is permanent and a returning customer
- * registers fresh. */
+ * rule, user, 2026-11-17; reset agreed 2026-11-28): Compliance only,
+ * and only inside the reactivation window. The customer and every
+ * account return to the status held at closure (accounts recorded on
+ * the closure), at zero balance. Old cards stay inactive, but the
+ * start is a working one: the subscription resets to Active on the
+ * free Everyday plan and card selection reopens, so the customer can
+ * pick a card again (virtual on Everyday; physical only on a later
+ * Plus upgrade, the usual issuance rule). After the window, closure
+ * is permanent and a returning customer registers fresh. */
 function reactivateCustomer(customerId: string, note: string) {
   const c = getCustomer(customerId);
   authorize(
@@ -827,6 +860,7 @@ function reactivateCustomer(customerId: string, note: string) {
   setState((d) => {
     const x = d.customers.find((y) => y.id === customerId)!;
     const closedAt = x.closure!.closedAt;
+    const accountStatusesAtClose = x.closure!.accountStatuses;
     // Reactivation restores the status the customer held when they
     // were closed (recorded on the closure), so a customer closed
     // during setup goes back to finishing setup instead of skipping
@@ -844,9 +878,41 @@ function reactivateCustomer(customerId: string, note: string) {
     x.updatedAt = now();
     for (const a of d.accounts) {
       if (a.customerId === customerId && a.accountStatus === "Closed") {
-        a.accountStatus = "Active";
+        // Restore each account to its last known status, recorded on
+        // the closure. A restriction is not restored (the customer
+        // record restores through it), so an account that was
+        // Restricted at closure comes back Active; shells that never
+        // finished issuance go back to their pre-closure state
+        // instead of being blanket-activated.
+        const was = accountStatusesAtClose?.[a.id];
+        a.accountStatus = was && was !== "Restricted" ? was : "Active";
         a.restrictions = a.restrictions.filter((r) => r !== "Account closed");
       }
+    }
+    // A working fresh start: the cancelled subscription resets to
+    // Active on Everyday (free, nothing to charge, no billing state
+    // carried over) and card selection reopens. Old cards stay
+    // cancelled; a physical card needs a Plus upgrade, as for anyone.
+    const sub = d.subscriptions.find((s) => s.customerId === customerId);
+    if (sub && sub.subscriptionStatus === "Canceled") {
+      const fromPlan = sub.plan;
+      sub.plan = "Everyday";
+      sub.monthlyPrice = PLAN_PRICES.Everyday;
+      sub.subscriptionStatus = "Active";
+      sub.startDate = now();
+      sub.nextBillingDate = null;
+      sub.latestBillingStatus = "Not Applicable";
+      sub.billingOutstandingSince = null;
+      sub.billingRetryCount = 0;
+      sub.lastBillingAttemptAt = null;
+      sub.cardSelectionRequired = true;
+      sub.history.push({
+        at: now(),
+        from: fromPlan,
+        to: "Everyday",
+        by: d.currentEmployeeId,
+        note: "Subscription reset on reactivation: the customer starts clean on Everyday and can choose a card again.",
+      });
     }
     pushAudit(d, {
       action: "Customer reactivated after appeal",
@@ -855,7 +921,7 @@ function reactivateCustomer(customerId: string, note: string) {
       entityId: customerId,
       entityLabel: name(x),
       outcome: "Success",
-      details: `Closed ${fmtDay(closedAt)}, reactivated inside the ${REACTIVATION_WINDOW_DAYS}-day appeal window after passing policy checks. Customer returns to ${restored}; accounts reopen at zero balance; cards stay inactive and the subscription stays cancelled. ${note.trim()}`,
+      details: `Closed ${fmtDay(closedAt)}, reactivated inside the ${REACTIVATION_WINDOW_DAYS}-day appeal window after passing policy checks. Customer returns to ${restored}; accounts reopen at zero balance in their pre-closure statuses; old cards stay inactive, the subscription resets to Everyday and card selection reopens. ${note.trim()}`,
       before: { customerStatus: "Closed" },
       after: { customerStatus: restored },
     });
@@ -872,6 +938,19 @@ function reactivateCustomer(customerId: string, note: string) {
 
 /* ---------------- KYC & lifecycle ---------------- */
 
+/** Lifecycle actions must never move a Closed customer: closure ends
+ * the onboarding case with the account, and the only ways back are
+ * Compliance reactivation inside the window or a fresh registration.
+ * Without this guard the KYC and issuance actions would silently
+ * resurrect a closed customer, bypassing the reactivation rules
+ * (audit fix, user, 2026-11-28). */
+function assertNotClosed(c: Customer) {
+  if (c.customerStatus === "Closed")
+    throw new RuleError(
+      "This customer is closed, so their onboarding case is closed too. A return goes through Compliance reactivation or a fresh registration.",
+    );
+}
+
 function escalateKyc(customerId: string, reason: string) {
   const c = getCustomer(customerId);
   authorize(
@@ -882,6 +961,7 @@ function escalateKyc(customerId: string, reason: string) {
     customerId,
     name(c),
   );
+  assertNotClosed(c);
   if (c.kycStatus !== "Pending")
     throw new RuleError("Only pending KYC cases can be escalated to manual review.");
   if (reason.trim().length < 10)
@@ -923,6 +1003,7 @@ function recordKycDecision(customerId: string, decision: "Approved" | "Failed", 
     customerId,
     name(c),
   );
+  assertNotClosed(c);
   if (c.kycStatus !== "Under Review")
     throw new RuleError(
       c.kycStatus === "Failed"
@@ -978,6 +1059,7 @@ function requestKycResubmission(customerId: string) {
     customerId,
     name(c),
   );
+  assertNotClosed(c);
   if (c.kycStatus !== "Failed")
     throw new RuleError("Resubmission can only be requested for failed KYC checks.");
   setState((d) => {
@@ -1022,6 +1104,7 @@ function requestAccountIssuance(customerId: string) {
     customerId,
     name(c),
   );
+  assertNotClosed(c);
   if (c.kycStatus !== "Approved")
     throw new RuleError(
       "Accounts cannot be issued because KYC verification has not been approved.",
@@ -1080,6 +1163,7 @@ function simulateIssuanceResult(customerId: string, success: boolean) {
     customerId,
     name(c),
   );
+  assertNotClosed(c);
   if (c.accountIssuanceStatus !== "Pending")
     throw new RuleError("No issuance request is pending for this customer.");
   setState((d) => {
@@ -2432,6 +2516,57 @@ function removeOrderFromBatch(batchId: string, orderId: string) {
   });
 }
 
+/** Cancels a draft batch (product rule, user, 2026-11-28). The batch
+ * record is kept as Canceled for the audit trail; the card requests
+ * themselves are NOT deleted: every order returns to the eligible
+ * requests pool exactly as removeOrderFromBatch returns a single one,
+ * ready to be picked into a future batch. Only drafts can be
+ * cancelled; a batch that reached the manufacturer is a record of
+ * work already sent. */
+function cancelBatch(batchId: string, note: string) {
+  authorize(
+    "manufacturing.manage",
+    "Cancel manufacturing batch",
+    "Card Manufacturing",
+    "Batch",
+    batchId,
+    batchLabel(batchId),
+  );
+  const b = getState().batches.find((x) => x.id === batchId);
+  if (!b) throw new RuleError("Batch not found.");
+  if (b.status !== "Draft")
+    throw new RuleError("Only a draft batch can be cancelled. This batch has already moved on.");
+  if (note.trim().length < 5) throw new RuleError("A note is required (at least 5 characters).");
+  setState((d) => {
+    const x = d.batches.find((y) => y.id === batchId)!;
+    const released = x.orderIds.length;
+    for (const oid of x.orderIds) {
+      const o = d.cardOrders.find((y) => y.id === oid);
+      if (o && o.orderStatus === "Batched") {
+        o.orderStatus = "Eligible";
+        o.manufacturingBatchId = null;
+        const card = d.cards.find((c) => c.id === o.cardId);
+        if (card) card.manufacturingBatchId = null;
+      }
+    }
+    x.status = "Canceled";
+    x.history.push({
+      at: now(),
+      by: d.currentEmployeeId,
+      action: `Batch cancelled; ${released} order${released === 1 ? "" : "s"} returned to the eligible requests pool. ${note.trim()}`,
+    });
+    pushAudit(d, {
+      action: "Manufacturing batch cancelled",
+      module: "Card Manufacturing",
+      entityType: "Batch",
+      entityId: batchId,
+      entityLabel: x.batchReference,
+      outcome: "Success",
+      details: `${released} order(s) returned to the eligible requests pool; the card requests were not deleted. ${note.trim()}`,
+    });
+  });
+}
+
 /** Records the export after the PDF file has been generated client-side. */
 function recordPdfExport(batchId: string) {
   authorize(
@@ -2757,6 +2892,7 @@ export const localOperations: OperationsService = {
   runCashbackPayout: asAsync(runCashbackPayout),
   createBatch: asAsync(createBatch),
   removeOrderFromBatch: asAsync(removeOrderFromBatch),
+  cancelBatch: asAsync(cancelBatch),
   recordPdfExport: asAsync(recordPdfExport),
   markBatchReady: asAsync(markBatchReady),
   recordBatchSubmission: asAsync(recordBatchSubmission),

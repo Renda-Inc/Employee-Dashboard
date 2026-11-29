@@ -103,6 +103,23 @@ function BatchDetail() {
                   success="Batch marked ready for submission"
                 />
               )}
+              {b.status === "Draft" && (
+                <ActionDialog
+                  trigger={
+                    <Button variant="ghost" size="sm" className="text-destructive">
+                      Cancel batch
+                    </Button>
+                  }
+                  title="Cancel this draft batch"
+                  description="The batch is kept on record as cancelled. Its card requests are not deleted: every order returns to the eligible requests pool and can be picked into a future batch."
+                  reasonLabel="Note (required)"
+                  minReason={5}
+                  confirmLabel="Cancel batch"
+                  destructive
+                  onConfirm={(note) => operations.cancelBatch(b.id, note)}
+                  success="Batch cancelled. Orders returned to the eligible pool"
+                />
+              )}
               {b.status === "Ready for Submission" && (
                 <ActionDialog
                   trigger={

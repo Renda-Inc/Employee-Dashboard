@@ -157,6 +157,7 @@ export interface OperationsService {
   // Card manufacturing
   createBatch(orderIds: string[]): Promise<{ id: string; ref: string }>;
   removeOrderFromBatch(batchId: string, orderId: string): Promise<void>;
+  cancelBatch(batchId: string, note: string): Promise<void>;
   recordPdfExport(batchId: string): Promise<void>;
   markBatchReady(batchId: string): Promise<void>;
   recordBatchSubmission(batchId: string, note: string): Promise<void>;

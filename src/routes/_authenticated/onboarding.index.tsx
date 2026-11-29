@@ -49,12 +49,16 @@ export function outstanding(c: Customer): string {
 }
 
 const match = (t: Tab, c: Customer) => {
+  // A closed customer's onboarding case is closed with the account:
+  // they appear in no tab, and the only ways back are Compliance
+  // reactivation or a fresh registration.
+  if (c.customerStatus === "Closed") return false;
   switch (t) {
     case "All Cases":
       // Restricted customers stay visible: one frozen mid-setup still
       // has an outstanding onboarding step, it just cannot be completed
       // until Compliance lifts the restriction.
-      return c.customerStatus !== "Active" && c.customerStatus !== "Closed";
+      return c.customerStatus !== "Active";
     case "Email Verification":
       return !c.emailVerified;
     case "Phone Verification":

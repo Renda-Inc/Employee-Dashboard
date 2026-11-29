@@ -106,6 +106,12 @@ export interface CustomerClosure {
    * Absent on records created before this field existed; those
    * reactivate to Active. */
   previousStatus?: CustomerStatus;
+  /** Each banking account's status at the moment of closure, keyed by
+   * account id, so a reactivation restores every account to its last
+   * known status instead of blanket-activating shells that never
+   * finished issuance. Absent on records created before this field
+   * existed; those accounts reactivate to Active. */
+  accountStatuses?: Record<string, AccountStatus>;
 }
 
 export interface Customer {
@@ -327,7 +333,7 @@ export interface CardOrder {
   notes: string;
 }
 
-export type BatchStatus = "Draft" | "Ready for Submission" | "Submitted";
+export type BatchStatus = "Draft" | "Ready for Submission" | "Submitted" | "Canceled";
 
 export interface BatchHistoryEntry {
   at: string;

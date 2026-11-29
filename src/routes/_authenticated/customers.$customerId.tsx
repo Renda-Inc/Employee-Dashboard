@@ -329,7 +329,7 @@ function CustomerProfile() {
                 <ActionDialog
                   trigger={<Button size="sm">Reactivate customer</Button>}
                   title="Reactivate customer after appeal"
-                  description={`Compliance only, and only within ${REACTIVATION_WINDOW_DAYS} days of closure. Accounts reopen at zero balance; cards stay inactive and the subscription stays cancelled.`}
+                  description={`Compliance only, and only within ${REACTIVATION_WINDOW_DAYS} days of closure. Accounts reopen at zero balance in the statuses they held at closure; old cards stay inactive, the subscription resets to Everyday and the customer can choose a card again.`}
                   reasonLabel="Appeal outcome (required)"
                   minReason={5}
                   onConfirm={(note) => operations.reactivateCustomer(c.id, note)}

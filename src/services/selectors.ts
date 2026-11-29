@@ -149,7 +149,7 @@ export function attentionQueue(db: DB): QueueItem[] {
     });
   }
   for (const b of db.batches) {
-    if (b.status !== "Submitted")
+    if (b.status === "Draft" || b.status === "Ready for Submission")
       items.push({
         id: `q_bat_${b.id}`,
         perm: "cards.view",

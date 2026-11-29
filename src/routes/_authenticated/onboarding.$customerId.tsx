@@ -94,7 +94,7 @@ function VerificationCase() {
         }
         actions={
           <>
-            {c.kycStatus === "Pending" && canDecide && (
+            {c.customerStatus !== "Closed" && c.kycStatus === "Pending" && canDecide && (
               <ActionDialog
                 trigger={
                   <Button size="sm" variant="outline">
@@ -108,7 +108,7 @@ function VerificationCase() {
                 success="Escalated to manual review"
               />
             )}
-            {c.kycStatus === "Under Review" && canDecide && (
+            {c.customerStatus !== "Closed" && c.kycStatus === "Under Review" && canDecide && (
               <>
                 <ActionDialog
                   trigger={
@@ -137,7 +137,7 @@ function VerificationCase() {
                 />
               </>
             )}
-            {c.kycStatus === "Failed" && canDecide && (
+            {c.customerStatus !== "Closed" && c.kycStatus === "Failed" && canDecide && (
               <ActionDialog
                 trigger={
                   <Button size="sm" variant="outline">
@@ -152,6 +152,7 @@ function VerificationCase() {
               />
             )}
             {canBank &&
+              c.customerStatus !== "Closed" &&
               c.kycStatus === "Approved" &&
               (c.accountIssuanceStatus === "Not Started" ||
                 c.accountIssuanceStatus === "Failed") && (
@@ -169,7 +170,7 @@ function VerificationCase() {
                   success="Issuance requested"
                 />
               )}
-            {canBank && c.accountIssuanceStatus === "Pending" && (
+            {canBank && c.customerStatus !== "Closed" && c.accountIssuanceStatus === "Pending" && (
               <>
                 <ActionDialog
                   trigger={
@@ -208,6 +209,16 @@ function VerificationCase() {
           </>
         }
       />
+      {c.customerStatus === "Closed" && (
+        <div className="mb-4 flex items-start gap-2 rounded-md border border-warning/30 bg-warning-soft px-3 py-2.5 text-[14px] text-warning">
+          <AlertTriangle className="mt-0.5 size-4 shrink-0" />{" "}
+          <span>
+            <strong>Closed:</strong> this customer's account is closed, so their onboarding case is
+            closed too and no KYC or issuance action applies. A return goes through Compliance
+            reactivation or a fresh registration.
+          </span>
+        </div>
+      )}
       {reason && blocked && (
         <div className="mb-4 flex items-start gap-2 rounded-md border border-warning/30 bg-warning-soft px-3 py-2.5 text-[14px] text-warning">
           <AlertTriangle className="mt-0.5 size-4 shrink-0" />{" "}
