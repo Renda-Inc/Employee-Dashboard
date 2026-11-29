@@ -64,7 +64,8 @@ export const adminAuditQuery = (enabled: boolean) =>
     enabled,
     queryFn: async () => {
       try {
-        return await employeesApi.listAuditEvents();
+        const { events } = await employeesApi.listAuditEvents();
+        return events;
       } catch {
         throw new Error("Administration audit events couldn't be loaded.");
       }

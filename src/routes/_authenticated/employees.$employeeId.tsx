@@ -1,6 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { ArrowLeft, KeyRound, Loader2, Pencil } from "lucide-react";
 import { toast } from "sonner";
 import { Avatar, EmptyState, KV, Mono, NoAccess, Panel, usePermission } from "@/components/common";
@@ -342,13 +342,16 @@ function EditEmployeeDialog({
   employee: EmployeeRecord;
 }) {
   const qc = useQueryClient();
-  const init = () => ({
-    firstName: employee.first_name,
-    lastName: employee.last_name,
-    department: employee.department,
-    jobTitle: employee.job_title ?? "",
-    phone: employee.phone ?? "",
-  });
+  const init = useCallback(
+    () => ({
+      firstName: employee.first_name,
+      lastName: employee.last_name,
+      department: employee.department,
+      jobTitle: employee.job_title ?? "",
+      phone: employee.phone ?? "",
+    }),
+    [employee],
+  );
   const [f, setF] = useState(init);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -358,7 +361,7 @@ function EditEmployeeDialog({
       setF(init());
       setError(null);
     }
-  }, [open]);
+  }, [open, init]);
 
   async function save() {
     if (!f.firstName.trim() || !f.lastName.trim())

@@ -1,6 +1,30 @@
 // Operations contract: every change an employee can make to customer, banking, card and support records.
 // The current implementation is the browser-persisted demo workspace (`src/services/actions.ts`).
 // A backend implementation must enforce the same permissions and business rules and record audit events.
+//
+// Integration conventions (see docs/integration.md for the full guide):
+// - Errors: every rejection carries a human-readable `message` (the UI
+//   toasts it verbatim). PermissionError maps to 403, RuleError to 422
+//   (409 where the conflict is state), and "not found" conditions to
+//   404; the demo throws RuleError for not-found too, so split those
+//   out when implementing.
+// - Money: demo amounts are float dollars for display. The backend
+//   MUST store and compute in integer minor units (cents) and convert
+//   at the boundary; do not port the float arithmetic.
+// - IDs and human references (case SC-, batch, transaction TR-,
+//   Interac INT- references) are server-assigned in production. The
+//   demo generates them in the browser only because there is no server.
+// - Timestamps are UTC ISO 8601 strings everywhere.
+// - markNotificationsRead and updatePreferences are self-scoped: they
+//   take no permission because an employee can only ever touch their
+//   own read-state and preferences. The backend must scope them to the
+//   caller the same way.
+// - Three methods record events that originate OUTSIDE the admin:
+//   simulateIssuanceResult (issuance provider), recordCardActivation
+//   (card processor) and recordRenewalAttempt (billing system). In
+//   production these are system/webhook events, not employee actions;
+//   they exist as methods here so the demo can drive the same state
+//   changes. Do not expose them as employee endpoints.
 import type {
   CardDesign,
   CaseCategory,
@@ -169,7 +193,11 @@ export interface OperationsService {
   resetDemoData(): Promise<void>;
 }
 
-/** Loads and persists the operations dataset. Replace with API reads when records move to a backend. */
+/** DEMO ONLY. Loads and persists the whole operations dataset in the
+ * browser. There is no production equivalent: production reads go
+ * through the query contract in `contracts/reads.ts` and writes
+ * through OperationsService. Do not implement this interface in a
+ * backend. */
 export interface OperationsRepository {
   load(): Promise<DB>;
   save(db: DB): Promise<void>;

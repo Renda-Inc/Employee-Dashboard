@@ -138,8 +138,15 @@ export type UpdateRoleInput = z.input<typeof UpdateRoleInput>;
 export interface EmployeeAdminApi {
   /** Employees, roles and role assignments visible to an active employee. */
   getDirectory(): Promise<DirectorySnapshot>;
-  /** Most recent administration events first. Requires `audit.view`. */
-  listAuditEvents(): Promise<AdminAuditRecord[]>;
+  /** Administration events, most recent first. Requires `audit.view`.
+   * Paginated: pass a limit (default 200) and an offset; the response
+   * carries the page plus the total so callers can page further. The
+   * audit log grows without bound in production, so an unpaginated
+   * variant must not be implemented. */
+  listAuditEvents(query?: {
+    limit?: number;
+    offset?: number;
+  }): Promise<{ events: AdminAuditRecord[]; total: number }>;
   /** Creates an Invitation Pending account with a system-generated temporary password. */
   createEmployee(
     input: CreateEmployeeInput,

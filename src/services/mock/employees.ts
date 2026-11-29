@@ -66,10 +66,15 @@ export const mockEmployeeAdminApi: EmployeeAdminApi = {
     return snapshot;
   },
 
-  async listAuditEvents() {
+  async listAuditEvents(query?: { limit?: number; offset?: number }) {
     const t = readTables();
     requirePermission(t, "audit.view");
-    return structuredClone(t.audit);
+    const limit = Math.min(Math.max(query?.limit ?? 200, 1), 1000);
+    const offset = Math.max(query?.offset ?? 0, 0);
+    return {
+      events: structuredClone(t.audit.slice(offset, offset + limit)),
+      total: t.audit.length,
+    };
   },
 
   async createEmployee(raw) {

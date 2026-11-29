@@ -197,10 +197,12 @@ function Overview() {
                 <span>{k.label}</span>
                 <k.icon className="size-4 shrink-0" />
               </div>
-            <div className="mt-1 text-[32px] font-semibold tabular tracking-normal">{k.value}</div>
-            <div className="mt-2 text-[13px] text-muted-foreground">{k.note}</div>
-          </div>
-        ))}
+              <div className="mt-1 text-[32px] font-semibold tabular tracking-normal">
+                {k.value}
+              </div>
+              <div className="mt-2 text-[13px] text-muted-foreground">{k.note}</div>
+            </div>
+          ))}
       </div>
 
       <div className="grid gap-6 2xl:grid-cols-[1.45fr_1fr]">
@@ -310,55 +312,55 @@ function Overview() {
       <div className="mt-6 grid gap-6 xl:grid-cols-2">
         {can(me.role, "customers.view") && (
           <Panel title="Customers by lifecycle stage">
-          <div className="h-60">
-            <ResponsiveContainer>
-              <BarChart data={stageData} margin={{ left: -24, right: 8 }}>
-                <XAxis
-                  dataKey="label"
-                  tickLine={false}
-                  axisLine={false}
-                  fontSize={13}
-                  interval={0}
-                />
-                <YAxis allowDecimals={false} tickLine={false} axisLine={false} fontSize={13} />
-                <Tooltip
-                  cursor={{ fill: "var(--color-secondary)" }}
-                  contentStyle={{
-                    fontSize: 14,
-                    background: "var(--card)",
-                    color: "var(--foreground)",
-                    borderRadius: 6,
-                    border: "1px solid var(--color-border)",
-                  }}
-                />
-                <Bar
-                  dataKey="count"
-                  name="Customers"
-                  fill="var(--color-chart-2)"
-                  radius={[3, 3, 0, 0]}
-                />
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
+            <div className="h-60">
+              <ResponsiveContainer>
+                <BarChart data={stageData} margin={{ left: -24, right: 8 }}>
+                  <XAxis
+                    dataKey="label"
+                    tickLine={false}
+                    axisLine={false}
+                    fontSize={13}
+                    interval={0}
+                  />
+                  <YAxis allowDecimals={false} tickLine={false} axisLine={false} fontSize={13} />
+                  <Tooltip
+                    cursor={{ fill: "var(--color-secondary)" }}
+                    contentStyle={{
+                      fontSize: 14,
+                      background: "var(--card)",
+                      color: "var(--foreground)",
+                      borderRadius: 6,
+                      border: "1px solid var(--color-border)",
+                    }}
+                  />
+                  <Bar
+                    dataKey="count"
+                    name="Customers"
+                    fill="var(--color-chart-2)"
+                    radius={[3, 3, 0, 0]}
+                  />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
           </Panel>
         )}
         {can(me.role, "cards.view") && (
           <Panel
             title="Physical card orders by fulfillment stage"
-          actions={
-            <Link to="/cards/manufacturing" className="text-[13px] font-medium text-primary">
-              Manufacturing →
-            </Link>
-          }
-        >
-          <div className="grid grid-cols-2 gap-6 sm:grid-cols-4">
-            {cardStages.map((s) => (
-              <div key={s.label} className="border-l px-4 py-3">
-                <StatusBadge status={s.label} />
-                <div className="mt-2 text-[30px] font-semibold tabular">{s.count}</div>
-              </div>
-            ))}
-          </div>
+            actions={
+              <Link to="/cards/manufacturing" className="text-[13px] font-medium text-primary">
+                Manufacturing →
+              </Link>
+            }
+          >
+            <div className="grid grid-cols-2 gap-6 sm:grid-cols-4">
+              {cardStages.map((s) => (
+                <div key={s.label} className="border-l px-4 py-3">
+                  <StatusBadge status={s.label} />
+                  <div className="mt-2 text-[30px] font-semibold tabular">{s.count}</div>
+                </div>
+              ))}
+            </div>
             <p className="mt-3 text-[13px] text-muted-foreground">
               Counts update as orders are batched and submissions are recorded.
             </p>

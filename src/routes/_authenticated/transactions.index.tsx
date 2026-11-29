@@ -23,7 +23,7 @@ export const Route = createFileRoute("/_authenticated/transactions/")({
 
 function Transactions() {
   const db = useDB();
-  const L = lookup(db);
+  const L = useMemo(() => lookup(db), [db]);
   const allowed = usePermission("transactions.view");
   const [q, setQ] = useState("");
   const [type, setType] = useState("all");
@@ -61,7 +61,7 @@ function Transactions() {
         if (max && t.amount > Number(max)) return false;
         return true;
       }),
-    [db, q, type, status, acct, rail, days, min, max, refNow],
+    [db, q, type, status, acct, rail, days, min, max, refNow, L],
   );
   if (!allowed) return <NoAccess what="transactions" />;
   return (

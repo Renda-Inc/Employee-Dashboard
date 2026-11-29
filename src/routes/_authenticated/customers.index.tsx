@@ -1,6 +1,6 @@
 import { SelectField } from "@/components/ui/select-field";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { Download, MoreHorizontal } from "lucide-react";
 import { toast } from "sonner";
 import { useDB } from "@/services/store";
@@ -61,11 +61,17 @@ function Customers() {
   const [reg, setReg] = useState("all");
   const [selected, setSelected] = useState<string[]>([]);
 
-  const planOf = (id: string) => db.subscriptions.find((s) => s.customerId === id)?.plan;
-  const bankOf = (c: Customer) => {
-    const a = db.accounts.find((x) => x.customerId === c.id && x.accountType === "Smart Spend");
-    return a ? a.accountStatus : "Not Issued";
-  };
+  const planOf = useCallback(
+    (id: string) => db.subscriptions.find((s) => s.customerId === id)?.plan,
+    [db],
+  );
+  const bankOf = useCallback(
+    (c: Customer) => {
+      const a = db.accounts.find((x) => x.customerId === c.id && x.accountType === "Smart Spend");
+      return a ? a.accountStatus : "Not Issued";
+    },
+    [db],
+  );
   const rows = useMemo(() => {
     const t = q.trim().toLowerCase();
     return db.customers.filter((c) => {
@@ -83,7 +89,7 @@ function Customers() {
         return false;
       return true;
     });
-  }, [db, q, status, onb, kyc, plan, bank, reg]);
+  }, [db, q, status, onb, kyc, plan, bank, reg, planOf, bankOf]);
 
   if (!allowed) return <NoAccess what="customer records" />;
 

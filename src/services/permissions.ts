@@ -113,6 +113,7 @@ export const ROLE_PERMISSIONS: Record<Role, Permission[]> = {
   "Card Operations": [
     "customers.view",
     "accounts.view",
+    "transactions.view",
     "cards.view",
     "cards.lock",
     "cards.replace",
@@ -231,10 +232,7 @@ export const LANDING_PAGE_PERMISSIONS: Record<string, Permission | null> = {
   "/employees": "employees.view",
 };
 
-export function landingPageAllowed(
-  landingPage: string,
-  permissions: readonly string[],
-): boolean {
+export function landingPageAllowed(landingPage: string, permissions: readonly string[]): boolean {
   const needed = LANDING_PAGE_PERMISSIONS[landingPage];
   if (needed === undefined) return false;
   return needed === null || permissions.includes(needed);

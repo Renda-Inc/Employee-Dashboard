@@ -206,7 +206,9 @@ export function RoleDialog({
                 <option
                   key={l.to}
                   value={l.to}
-                  disabled={!landingPageAllowed(l.to, lockedPermissions ? ALL_PERMISSIONS : d.permissions)}
+                  disabled={
+                    !landingPageAllowed(l.to, lockedPermissions ? ALL_PERMISSIONS : d.permissions)
+                  }
                 >
                   {l.label}
                 </option>

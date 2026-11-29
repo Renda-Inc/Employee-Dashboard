@@ -43,6 +43,7 @@ import {
   currentEmployee,
   getRoleOverride,
   realCurrentEmployee,
+  ROLE_SWITCHER,
   setRoleOverride,
 } from "@/services/actions";
 import { operations } from "@/services/api";
@@ -345,7 +346,7 @@ function Sidebar({ collapsed, onToggle }: { collapsed: boolean; onToggle: () => 
         )}
         {(collapsed || managementOpen) && MGMT.map(item)}
       </nav>
-      <RoleSwitcher collapsed={collapsed} />
+      {ROLE_SWITCHER && <RoleSwitcher collapsed={collapsed} />}
     </aside>
   );
 }

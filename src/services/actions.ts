@@ -45,6 +45,24 @@ const uid = (p: string) => `${p}_${Date.now().toString(36)}${(++seq).toString(36
 const now = () => new Date().toISOString();
 const name = (c: Customer) => `${c.firstName} ${c.lastName}`;
 
+/* ------- Runtime input validation -------
+ * TypeScript types evaporate at the API boundary, so the service
+ * validates formats, enum membership and lengths itself, the same way
+ * the employee contracts validate with zod. A backend implementation
+ * must enforce the same checks server-side (see docs/integration.md). */
+const MAX_NOTE = 2000;
+const MAX_SUBJECT = 120;
+function capText(label: string, value: string, max: number) {
+  if (value.length > max) throw new RuleError(`${label} is too long (maximum ${max} characters).`);
+}
+function oneOf<T extends string>(label: string, value: string, allowed: readonly T[]): T {
+  if (!allowed.includes(value as T)) throw new RuleError(`Invalid ${label}: ${value}`);
+  return value as T;
+}
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const PHONE_RE = /^\+?[0-9\s().-]{7,30}$/;
+const POSTAL_RE = /^[A-Za-z]\d[A-Za-z][ -]?\d[A-Za-z]\d$/;
+
 const SIGNED_OUT: DB["employees"][number] = {
   id: "",
   name: "Signed out",
@@ -58,21 +76,30 @@ const SIGNED_OUT: DB["employees"][number] = {
  * it can see and what it can do. The override lives outside the
  * dataset (localStorage), is applied here so navigation, page gates
  * and service checks all follow it, and never changes who the
- * employee actually is: audit entries still record the real person. */
+ * employee actually is: audit entries still record the real person.
+ * PRODUCTION: this is a demo testing tool. It must never exist
+ * against a real backend (an employee could self-escalate against
+ * the client-side service). ROLE_SWITCHER stays true only while the
+ * app runs on the in-browser mocks; set it false, or delete the
+ * switcher and this block, before any real deployment. */
+export const ROLE_SWITCHER = true;
 const ROLE_OVERRIDE_KEY = "renda-admin-role-override";
-let roleOverride: string | null = (() => {
-  try {
-    return window.localStorage.getItem(ROLE_OVERRIDE_KEY);
-  } catch {
-    return null;
-  }
-})();
+let roleOverride: string | null = ROLE_SWITCHER
+  ? (() => {
+      try {
+        return window.localStorage.getItem(ROLE_OVERRIDE_KEY);
+      } catch {
+        return null;
+      }
+    })()
+  : null;
 
 export function getRoleOverride(): string | null {
   return roleOverride;
 }
 
 export function setRoleOverride(role: string | null) {
+  if (!ROLE_SWITCHER) return;
   roleOverride = role;
   try {
     if (role) window.localStorage.setItem(ROLE_OVERRIDE_KEY, role);
@@ -177,6 +204,49 @@ function markNotificationsRead(ids: string[]) {
 function updateCustomer(id: string, patch: Partial<Pick<Customer, EditableField>>) {
   const c = getCustomer(id);
   authorize("customers.edit", "Update customer information", "Customers", "Customer", id, name(c));
+  // Format validation for the fields being changed: a real API receives
+  // these as untrusted JSON, so formats are checked here, not trusted
+  // from the TypeScript types.
+  if (
+    patch.email !== undefined &&
+    (typeof patch.email !== "string" ||
+      !EMAIL_RE.test(patch.email.trim()) ||
+      patch.email.length > 254)
+  )
+    throw new RuleError("Enter a valid email address.");
+  if (
+    patch.phone !== undefined &&
+    (typeof patch.phone !== "string" || !PHONE_RE.test(patch.phone.trim()))
+  )
+    throw new RuleError("Enter a valid phone number.");
+  if (
+    patch.postalCode !== undefined &&
+    (typeof patch.postalCode !== "string" || !POSTAL_RE.test(patch.postalCode.trim()))
+  )
+    throw new RuleError("Enter a valid Canadian postal code.");
+  if (
+    patch.annualIncome !== undefined &&
+    (typeof patch.annualIncome !== "number" ||
+      !Number.isFinite(patch.annualIncome) ||
+      patch.annualIncome < 0 ||
+      patch.annualIncome > 100_000_000)
+  )
+    throw new RuleError("Annual income must be a number between 0 and 100,000,000.");
+  for (const k of [
+    "firstName",
+    "lastName",
+    "address",
+    "city",
+    "province",
+    "maritalStatus",
+    "employmentType",
+    "occupation",
+    "industry",
+  ] as const) {
+    const v = patch[k];
+    if (v !== undefined && (typeof v !== "string" || !v.trim() || v.length > 200))
+      throw new RuleError(`${k} must be text of at most 200 characters.`);
+  }
   const before: Record<string, unknown> = {};
   const after: Record<string, unknown> = {};
   for (const k of EDITABLE_FIELDS) {
@@ -369,8 +439,19 @@ function sendInteracPayout(
   );
   const total = payable.reduce((sum, a) => sum + (a.availableBalance ?? 0), 0);
   if (total <= 0) return null;
-  const reference = `INT-${Math.floor(10000000 + Math.random() * 89999999)}`;
-  const ref = `TR-${Math.floor(510000 + Math.random() * 389999)}`;
+  // Simulated processor references (demo only: a real Interac reference
+  // comes from the processor, server-side). Re-rolled until unique so
+  // two payouts can never share a reference.
+  const usedRefs = new Set(d.transfers.map((t) => t.providerReference));
+  let reference = "";
+  do {
+    reference = `INT-${Math.floor(10000000 + Math.random() * 89999999)}`;
+  } while (usedRefs.has(reference));
+  const usedTx = new Set(d.transactions.map((t) => t.transactionReference));
+  let ref = "";
+  do {
+    ref = `TR-${Math.floor(510000 + Math.random() * 389999)}`;
+  } while (usedTx.has(ref));
   const transferId = uid("trf");
   d.transfers.unshift({
     id: transferId,
@@ -1041,6 +1122,7 @@ function escalateKyc(customerId: string, reason: string) {
 
 /** Manual review decision, only for cases already in manual review. A failed provider result cannot be overturned here. */
 function recordKycDecision(customerId: string, decision: "Approved" | "Failed", reason: string) {
+  oneOf("KYC decision", decision, ["Approved", "Failed"]);
   const c = getCustomer(customerId);
   authorize(
     "kyc.decide",
@@ -1297,6 +1379,7 @@ function addTransactionNote(txId: string, text: string) {
     t.transactionReference,
   );
   if (text.trim().length < 3) throw new RuleError("Note cannot be empty.");
+  capText("Note", text, MAX_NOTE);
   setState((d) => {
     d.transactions
       .find((x) => x.id === txId)!
@@ -1389,6 +1472,7 @@ function recordReturnOutcome(
   outcome: "Returned" | "Declined" | "No Response",
   note: string,
 ) {
+  oneOf("return outcome", outcome, ["Returned", "Declined", "No Response"]);
   const db = getState();
   const tr = db.transfers.find((x) => x.id === transferId);
   if (!tr) throw new RuleError("Transfer not found.");
@@ -1576,8 +1660,46 @@ function createSupportCase(input: {
   authorize("support.manage", "Create support case", "Customer Support", "Customer", c.id, name(c));
   if (input.subject.trim().length < 4)
     throw new RuleError("Subject must be at least 4 characters.");
+  capText("Subject", input.subject, MAX_SUBJECT);
   if (input.message.trim().length < 10)
     throw new RuleError("Description must be at least 10 characters.");
+  capText("Description", input.message, MAX_NOTE);
+  oneOf("case category", input.category, [
+    "Account Access",
+    "Verification",
+    "Banking Account",
+    "Transaction",
+    "Transfer",
+    "Card",
+    "Membership",
+    "Savings",
+    "Alfie",
+    "General Inquiry",
+  ]);
+  oneOf("case priority", input.priority, ["Low", "Normal", "High", "Urgent"]);
+  // Linked records must exist and belong to this customer; a linked
+  // transaction also takes transactions.view, the same boundary as
+  // linking to an existing case.
+  for (const link of input.links ?? []) {
+    const db = getState();
+    if (link.type === "transaction") {
+      const t = db.transactions.find((x) => x.id === link.id);
+      if (!t || t.customerId !== c.id)
+        throw new RuleError("A linked transaction must belong to this customer.");
+      if (!can(currentEmployee().role, "transactions.view"))
+        throw new RuleError("Your role cannot view transactions, so it cannot link one to a case.");
+    } else if (link.type === "card") {
+      const card = db.cards.find((x) => x.id === link.id);
+      if (!card || card.customerId !== c.id)
+        throw new RuleError("A linked card must belong to this customer.");
+    } else if (link.type === "account") {
+      const acct = db.accounts.find((x) => x.id === link.id);
+      if (!acct || acct.customerId !== c.id)
+        throw new RuleError("A linked account must belong to this customer.");
+    } else {
+      throw new RuleError(`Invalid link type: ${link.type}`);
+    }
+  }
   const id = uid("case");
   let ref = "";
   setState((d) => {
@@ -1729,6 +1851,7 @@ function addCaseNote(id: string, text: string) {
     sc.caseReference,
   );
   if (text.trim().length < 3) throw new RuleError("Note cannot be empty.");
+  capText("Note", text, MAX_NOTE);
   setState((d) => {
     const x = d.supportCases.find((y) => y.id === id)!;
     x.notes.unshift({ id: uid("note"), at: now(), by: d.currentEmployeeId, text: text.trim() });
@@ -2110,6 +2233,7 @@ function collectPlanFee(d: DB, customerId: string) {
  * about keeping what they already have, not about issuance. */
 
 function changePlan(customerId: string, to: Plan, note: string) {
+  oneOf("plan", to, ["Everyday", "Plus"]);
   const db = getState();
   const c = getCustomer(customerId);
   authorize(
@@ -2759,6 +2883,16 @@ function recordBatchSubmission(batchId: string, note: string) {
 /* ---------------- Settings ---------------- */
 
 function updatePreferences(patch: Partial<PersonalSettings>) {
+  // Self-scoped (no authorize): an employee only ever writes their own
+  // preferences. The patch is still validated key by key, because a
+  // real API receives it as untrusted JSON.
+  for (const k of Object.keys(patch))
+    if (!["density", "notifyKyc", "notifySupport", "notifyManufacturing"].includes(k))
+      throw new RuleError(`Unknown preference: ${k}`);
+  if (patch.density !== undefined) oneOf("density", patch.density, ["compact", "comfortable"]);
+  for (const k of ["notifyKyc", "notifySupport", "notifyManufacturing"] as const)
+    if (patch[k] !== undefined && typeof patch[k] !== "boolean")
+      throw new RuleError(`${k} must be true or false.`);
   setState((d) => {
     // Per employee (user decision, 2026-11-28): density and notification
     // preferences are personal, stored under the signed-in employee's
@@ -2792,6 +2926,27 @@ function updateOperationalSettings(patch: Partial<OperationalSettings>) {
     (patch.supportResponseSlaHours < 1 || patch.supportResponseSlaHours > 168)
   )
     throw new RuleError("Support SLA must be between 1 and 168 hours.");
+  // Whitelist: only the known organization settings can be written,
+  // and the text ones are length-capped.
+  for (const k of Object.keys(patch))
+    if (
+      ![
+        "organizationName",
+        "timezone",
+        "kycReviewSlaHours",
+        "supportResponseSlaHours",
+        "batchProcessingDay",
+        "manufacturerName",
+      ].includes(k)
+    )
+      throw new RuleError(`Unknown setting: ${k}`);
+  for (const k of ["organizationName", "timezone", "manufacturerName"] as const) {
+    const v = patch[k];
+    if (v !== undefined && (typeof v !== "string" || !v.trim() || v.length > 120))
+      throw new RuleError(`${k} must be text of at most 120 characters.`);
+  }
+  if (patch.batchProcessingDay !== undefined)
+    oneOf("batch processing day", patch.batchProcessingDay, ["Friday"]);
   setState((d) => {
     const before: Record<string, unknown> = {};
     for (const k of Object.keys(patch))

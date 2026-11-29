@@ -25,7 +25,13 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: latest
-      - run: bun install
+      - run: bun install --frozen-lockfile
+      # Quality gate: nothing deploys unless lint, types and tests pass.
+      - name: Verify (lint, typecheck, tests)
+        run: |
+          bun run lint
+          bun run typecheck
+          bun run test
       - name: Build static (SPA) snapshot for the Pages subpath
         env:
           RENDA_EMP_SPA: "1"
