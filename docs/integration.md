@@ -170,6 +170,11 @@ they are system or webhook events and must not be employee endpoints:
       demo's coverage (successes and denials).
 - [ ] Money in integer minor units; IDs and processor references
       server-assigned.
-- [ ] The historical Supabase publishable key in this repo's early git
-      history (from the original scaffold) rotated or its project
-      deleted, if it still exists.
+- [x] Lovable/Supabase credentials purged (done 2026-11-29): the
+      original scaffold's `.env`, the Supabase integration folder and
+      `supabase/config.toml` were removed from the entire git history
+      and the cleaned history force-pushed, so no Lovable or Supabase
+      key, project ID or URL remains in the repository. That Supabase
+      project was Lovable's, not Renda's; no Supabase is connected
+      today. When Renda creates its own backend project, its keys go
+      in the secret store, never in the repo.
