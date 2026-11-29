@@ -62,6 +62,7 @@ function CaseDetail() {
   const L = lookup(db);
   const allowed = usePermission("support.view");
   const canManage = usePermission("support.manage");
+  const canTxn = usePermission("transactions.view");
   const me = currentEmployee(db);
   const sc = db.supportCases.find((s) => s.id === caseId);
   const [note, setNote] = useState("");
@@ -80,13 +81,17 @@ function CaseDetail() {
     (e) => e.directory && e.status === "Active" && can(e.role, "support.manage"),
   );
   const linkOptions = [
-    ...db.transactions
-      .filter((t) => t.customerId === c.id)
-      .slice(0, 15)
-      .map((t) => ({
-        v: `transaction:${t.id}`,
-        l: `Transaction ${t.transactionReference} · ${t.description}`,
-      })),
+    // Transaction options appear only for roles that can view
+    // transactions; the service enforces the same boundary.
+    ...(canTxn
+      ? db.transactions
+          .filter((t) => t.customerId === c.id)
+          .slice(0, 15)
+          .map((t) => ({
+            v: `transaction:${t.id}`,
+            l: `Transaction ${t.transactionReference} · ${t.description}`,
+          }))
+      : []),
     ...db.cards
       .filter((x) => x.customerId === c.id)
       .map((x) => ({ v: `card:${x.id}`, l: `Card ${x.cardDesign} •••• ${x.last4}` })),

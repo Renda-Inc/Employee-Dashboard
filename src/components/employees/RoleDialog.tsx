@@ -21,6 +21,7 @@ import {
   ALL_PERMISSIONS,
   DEPARTMENTS,
   LANDING_PAGES,
+  landingPageAllowed,
   PERMISSION_GROUPS,
   PERMISSION_LABELS,
   type Permission,
@@ -202,11 +203,18 @@ export function RoleDialog({
               className="h-10 w-full"
             >
               {LANDING_PAGES.map((l) => (
-                <option key={l.to} value={l.to}>
+                <option
+                  key={l.to}
+                  value={l.to}
+                  disabled={!landingPageAllowed(l.to, lockedPermissions ? ALL_PERMISSIONS : d.permissions)}
+                >
                   {l.label}
                 </option>
               ))}
             </SelectField>
+            <p className="text-[12px] text-muted-foreground">
+              Only pages this role's permissions can open can be a landing page.
+            </p>
           </div>
         </div>
 

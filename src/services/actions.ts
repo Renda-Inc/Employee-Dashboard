@@ -53,9 +53,47 @@ const SIGNED_OUT: DB["employees"][number] = {
   status: "Inactive",
 };
 
-/** The signed-in employee (synced from the employee directory at sign-in). */
+/* ------- Temporary role switcher (testing only) -------
+ * Lets a signed-in employee preview the admin as any other role: what
+ * it can see and what it can do. The override lives outside the
+ * dataset (localStorage), is applied here so navigation, page gates
+ * and service checks all follow it, and never changes who the
+ * employee actually is: audit entries still record the real person. */
+const ROLE_OVERRIDE_KEY = "renda-admin-role-override";
+let roleOverride: string | null = (() => {
+  try {
+    return window.localStorage.getItem(ROLE_OVERRIDE_KEY);
+  } catch {
+    return null;
+  }
+})();
+
+export function getRoleOverride(): string | null {
+  return roleOverride;
+}
+
+export function setRoleOverride(role: string | null) {
+  roleOverride = role;
+  try {
+    if (role) window.localStorage.setItem(ROLE_OVERRIDE_KEY, role);
+    else window.localStorage.removeItem(ROLE_OVERRIDE_KEY);
+  } catch {
+    /* storage unavailable: the override still applies for this session */
+  }
+  setState(() => {}); // re-render subscribers under the new effective role
+}
+
+/** The signed-in employee (synced from the employee directory at sign-in),
+ * with the temporary role override applied when one is set. */
 export function currentEmployee(db: DB = getState()) {
-  return db.employees.find((e) => e.id === db.currentEmployeeId) ?? SIGNED_OUT;
+  const e = db.employees.find((x) => x.id === db.currentEmployeeId);
+  if (!e) return SIGNED_OUT;
+  return roleOverride ? { ...e, role: roleOverride } : e;
+}
+
+/** The signed-in employee with their real role, ignoring the override. */
+export function realCurrentEmployee(db: DB = getState()) {
+  return db.employees.find((x) => x.id === db.currentEmployeeId) ?? SIGNED_OUT;
 }
 
 function pushAudit(d: DB, e: Omit<AuditEvent, "id" | "timestamp" | "employeeId">) {
@@ -1718,6 +1756,11 @@ function linkCaseRecord(id: string, link: CaseLink) {
     id,
     sc.caseReference,
   );
+  // Linking a transaction exposes transaction data, so it also takes
+  // transactions.view: a role without it (Card Operations, say) cannot
+  // reach transactions through a case it manages (audit fix, 2026-11-29).
+  if (link.type === "transaction" && !can(currentEmployee().role, "transactions.view"))
+    throw new RuleError("Your role cannot view transactions, so it cannot link one to a case.");
   if (sc.links.some((l) => l.type === link.type && l.id === link.id))
     throw new RuleError("That record is already linked to this case.");
   setState((d) => {

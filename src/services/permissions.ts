@@ -151,7 +151,7 @@ export const PERMISSION_LABELS: Record<Permission, string> = {
   "cards.replace": "Create replacement requests",
   "manufacturing.manage": "Manage manufacturing batches",
   "subscriptions.view": "View subscriptions",
-  "subscriptions.manage": "Change plans (demo)",
+  "subscriptions.manage": "Change plans",
   "support.view": "View support cases",
   "support.manage": "Manage support cases",
   "alfie.view": "View Alfie operations",
@@ -216,6 +216,30 @@ export const DEPARTMENTS = [
   "Executive",
 ] as const;
 
+/** The view permission each landing page needs, or null when the page
+ * is open to every signed-in employee (the Overview). A role's landing
+ * page must be one its permissions can open; otherwise the employee's
+ * first screen after sign-in is an access-denied page. */
+export const LANDING_PAGE_PERMISSIONS: Record<string, Permission | null> = {
+  "/": null,
+  "/customers": "customers.view",
+  "/onboarding": "kyc.view",
+  "/accounts": "accounts.view",
+  "/transactions": "transactions.view",
+  "/cards": "cards.view",
+  "/support": "support.view",
+  "/employees": "employees.view",
+};
+
+export function landingPageAllowed(
+  landingPage: string,
+  permissions: readonly string[],
+): boolean {
+  const needed = LANDING_PAGE_PERMISSIONS[landingPage];
+  if (needed === undefined) return false;
+  return needed === null || permissions.includes(needed);
+}
+
 export const LANDING_PAGES: { to: string; label: string }[] = [
   { to: "/", label: "Overview" },
   { to: "/customers", label: "Customers" },
@@ -232,6 +256,12 @@ let registry: Record<string, Permission[]> = { ...ROLE_PERMISSIONS };
 
 export function setRolePermissions(map: Record<string, Permission[]>) {
   registry = map;
+}
+
+/** Every role name the live registry knows: the system roles plus any
+ * custom roles loaded from the employee directory. */
+export function knownRoleNames(): string[] {
+  return Object.keys(registry);
 }
 
 export function can(role: string, p: Permission) {

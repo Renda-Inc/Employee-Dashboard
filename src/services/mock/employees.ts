@@ -10,7 +10,7 @@ import {
   type JsonValue,
   type RoleRecord,
 } from "../contracts/employees";
-import { ALL_PERMISSIONS } from "../permissions";
+import { ALL_PERMISSIONS, landingPageAllowed } from "../permissions";
 import {
   assertKeepsAdministrator,
   generateTemporaryPassword,
@@ -42,8 +42,28 @@ function assertUniqueRoleName(t: MockTables, name: string, excludeId?: string) {
 export const mockEmployeeAdminApi: EmployeeAdminApi = {
   async getDirectory() {
     const t = readTables();
-    if (!activeCaller(t)) throw new Error("The employee directory couldn't be loaded.");
-    return structuredClone({ employees: t.employees, roles: t.roles, assignments: t.assignments });
+    const me = activeCaller(t);
+    if (!me) throw new Error("The employee directory couldn't be loaded.");
+    const snapshot = structuredClone({
+      employees: t.employees,
+      roles: t.roles,
+      assignments: t.assignments,
+    });
+    // Callers without employees.view get the working directory the app
+    // needs (names, departments, roles, assignments and the permission
+    // registry the client gates on), but not other employees' contact
+    // details: emails and phones are trimmed from every record except
+    // the caller's own (audit fix, user, 2026-11-29).
+    const full = roleOf(t, me.id)?.permissions.includes("employees.view") ?? false;
+    if (!full) {
+      for (const e of snapshot.employees) {
+        if (e.id !== me.id) {
+          e.email = "";
+          e.phone = null;
+        }
+      }
+    }
+    return snapshot;
   },
 
   async listAuditEvents() {
@@ -201,6 +221,10 @@ export const mockEmployeeAdminApi: EmployeeAdminApi = {
     return writeTables((t) => {
       const actor = requirePermission(t, "roles.manage");
       if (!data.permissions.length) throw new Error("Choose at least one permission.");
+      if (!landingPageAllowed(data.landingPage, data.permissions))
+        throw new Error(
+          "The landing page must be a page this role's permissions can open. Choose a different landing page or add the view permission for it.",
+        );
       assertUniqueRoleName(t, data.name);
       const at = nowIso();
       const role: RoleRecord = {
@@ -238,6 +262,10 @@ export const mockEmployeeAdminApi: EmployeeAdminApi = {
       const permissions: string[] =
         role.is_system && role.name === ADMIN_ROLE ? [...ALL_PERMISSIONS] : data.permissions;
       if (!permissions.length) throw new Error("Choose at least one permission.");
+      if (!landingPageAllowed(data.landingPage, permissions))
+        throw new Error(
+          "The landing page must be a page this role's permissions can open. Choose a different landing page or add the view permission for it.",
+        );
       assertUniqueRoleName(t, data.name, role.id);
       const prev = structuredClone(role);
       Object.assign(role, {

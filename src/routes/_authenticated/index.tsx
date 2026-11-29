@@ -14,7 +14,7 @@ import {
 import { useDB } from "@/services/store";
 import { attentionQueue } from "@/services/selectors";
 import { currentEmployee } from "@/services/actions";
-import { can } from "@/services/permissions";
+import { can, type Permission } from "@/services/permissions";
 import { PageHeader, Panel, EmptyState } from "@/components/common";
 import { StatusBadge } from "@/components/status/StatusBadge";
 import { dataNow, fullName, relTime } from "@/lib/format";
@@ -76,11 +76,19 @@ function Overview() {
       (s) => s.plan === "Plus" && s.subscriptionStatus !== "Canceled",
     ).length;
     return [
-      { label: "Total customers", value: c.length, note: "All registered customer records" },
+      {
+        label: "Total customers",
+        value: c.length,
+        note: "All registered customer records",
+        perm: "customers.view" as Permission,
+        icon: Users,
+      },
       {
         label: "Active customers",
         value: c.filter((x) => x.customerStatus === "Active").length,
         note: "Onboarding, issuance and setup complete",
+        perm: "customers.view" as Permission,
+        icon: UserCheck,
       },
       {
         label: "Onboarding in progress",
@@ -94,21 +102,29 @@ function Overview() {
             x.customerStatus !== "Closed",
         ).length,
         note: "Registered but not yet active",
+        perm: "customers.view" as Permission,
+        icon: Clock3,
       },
       {
         label: "KYC pending",
         value: c.filter((x) => x.kycStatus === "Pending" || x.kycStatus === "Under Review").length,
         note: `${c.filter((x) => x.kycStatus === "Under Review").length} in manual review`,
+        perm: "kyc.view" as Permission,
+        icon: ShieldCheck,
       },
       {
         label: "Active Renda Plus",
         value: plus,
         note: `${db.subscriptions.filter((s) => s.cardSelectionRequired).length} awaiting card selection`,
+        perm: "subscriptions.view" as Permission,
+        icon: BadgeCheck,
       },
       {
         label: "Open support cases",
         value: db.supportCases.filter((s) => !["Resolved", "Closed"].includes(s.status)).length,
         note: `${db.supportCases.filter((s) => s.status === "Escalated").length} escalated`,
+        perm: "support.view" as Permission,
+        icon: LifeBuoy,
       },
     ];
   }, [db]);
@@ -117,7 +133,23 @@ function Overview() {
   const queue = attentionQueue(db).filter((q) => can(me.role, q.perm));
   const since =
     range === "all" ? 0 : dataNow(db.activity.map((a) => a.timestamp)) - Number(range) * 864e5;
-  const feed = db.activity.filter((a) => new Date(a.timestamp).getTime() >= since).slice(0, 14);
+  // The Overview respects view permissions like every other screen:
+  // activity entries show only when the role can open that area.
+  const ACTIVITY_PERM: Record<string, Permission> = {
+    Registration: "customers.view",
+    Verification: "customers.view",
+    Profile: "customers.view",
+    KYC: "kyc.view",
+    Accounts: "accounts.view",
+    Membership: "subscriptions.view",
+    Cards: "cards.view",
+    Support: "support.view",
+    Transfers: "transactions.view",
+  };
+  const feed = db.activity
+    .filter((a) => can(me.role, ACTIVITY_PERM[a.type] ?? "customers.view"))
+    .filter((a) => new Date(a.timestamp).getTime() >= since)
+    .slice(0, 14);
   const stageData = STAGES.map(([label, sts]) => ({
     label,
     count: db.customers.filter((c) => (sts as readonly string[]).includes(c.customerStatus)).length,
@@ -157,15 +189,14 @@ function Overview() {
         }
       />
       <div className="mb-8 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-6">
-        {kpis.map((k, i) => (
-          <div key={k.label} className="panel min-w-0 px-5 py-5">
-            <div className="flex items-center justify-between gap-2 text-[14px] text-muted-foreground">
-              <span>{k.label}</span>
-              {(() => {
-                const Icon = [Users, UserCheck, Clock3, ShieldCheck, BadgeCheck, LifeBuoy][i];
-                return Icon ? <Icon className="size-4 shrink-0" /> : null;
-              })()}
-            </div>
+        {kpis
+          .filter((k) => can(me.role, k.perm))
+          .map((k) => (
+            <div key={k.label} className="panel min-w-0 px-5 py-5">
+              <div className="flex items-center justify-between gap-2 text-[14px] text-muted-foreground">
+                <span>{k.label}</span>
+                <k.icon className="size-4 shrink-0" />
+              </div>
             <div className="mt-1 text-[32px] font-semibold tabular tracking-normal">{k.value}</div>
             <div className="mt-2 text-[13px] text-muted-foreground">{k.note}</div>
           </div>
@@ -277,7 +308,8 @@ function Overview() {
       </div>
 
       <div className="mt-6 grid gap-6 xl:grid-cols-2">
-        <Panel title="Customers by lifecycle stage">
+        {can(me.role, "customers.view") && (
+          <Panel title="Customers by lifecycle stage">
           <div className="h-60">
             <ResponsiveContainer>
               <BarChart data={stageData} margin={{ left: -24, right: 8 }}>
@@ -308,9 +340,11 @@ function Overview() {
               </BarChart>
             </ResponsiveContainer>
           </div>
-        </Panel>
-        <Panel
-          title="Physical card orders by fulfillment stage"
+          </Panel>
+        )}
+        {can(me.role, "cards.view") && (
+          <Panel
+            title="Physical card orders by fulfillment stage"
           actions={
             <Link to="/cards/manufacturing" className="text-[13px] font-medium text-primary">
               Manufacturing →
@@ -325,10 +359,11 @@ function Overview() {
               </div>
             ))}
           </div>
-          <p className="mt-3 text-[13px] text-muted-foreground">
-            Counts update as orders are batched and submissions are recorded.
-          </p>
-        </Panel>
+            <p className="mt-3 text-[13px] text-muted-foreground">
+              Counts update as orders are batched and submissions are recorded.
+            </p>
+          </Panel>
+        )}
       </div>
     </>
   );
