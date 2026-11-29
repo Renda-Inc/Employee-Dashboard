@@ -108,6 +108,40 @@ describe("audit fixes 2026-11-28", () => {
     expect(cust(plus.id).customerStatus).toBe("Active");
   });
 
+  it("cancelling a request after its payout records that the money already left", async () => {
+    asAdmin();
+    const lea = getState().customers.find((c) => c.firstName === "Léa")!;
+    expect(lea.closureRequest?.status).toBe("In Progress");
+    const due = payable(getState().accounts, lea.id);
+    expect(due).toBeGreaterThan(0);
+    await localOperations.sendClosurePayout(lea.id, {
+      payoutEmail: lea.closureRequest!.payoutEmail,
+    });
+    await localOperations.cancelClosureRequest(lea.id, "Customer decided to stay after all.");
+    const req = cust(lea.id).closureRequest!;
+    expect(req.status).toBe("Cancelled");
+    expect(req.resolutionNote).toContain("already sent by Interac");
+    expect(req.resolutionNote).toContain(due.toFixed(2));
+    const auditEntry = getState().audit.find(
+      (a) => a.action === "Closure request cancelled" && a.entityId === lea.id,
+    )!;
+    expect(auditEntry.details).toContain("already sent by Interac");
+    // The account was not closed and the payout was not undone.
+    expect(cust(lea.id).customerStatus).not.toBe("Closed");
+  });
+
+  it("a no-change support case save is rejected and writes no audit entry", async () => {
+    asAdmin();
+    const sc = getState().supportCases.find(
+      (x) => x.status !== "Resolved" && x.status !== "Closed",
+    )!;
+    const auditBefore = getState().audit.length;
+    await expect(localOperations.updateCase(sc.id, { status: sc.status })).rejects.toThrow(
+      /No changes to save/,
+    );
+    expect(getState().audit.length).toBe(auditBefore);
+  });
+
   it("reactivation restores pre-issuance account shells instead of activating them", async () => {
     asAdmin();
     const failed = getState().customers.find(
@@ -127,5 +161,17 @@ describe("audit fixes 2026-11-28", () => {
       const a = getState().accounts.find((x) => x.id === accountId)!;
       expect(a.accountStatus).toBe(status);
     }
+  });
+
+  // Runs last: the reset replaces the whole dataset for this file.
+  it("a demo reset puts a trace entry at the head of the fresh audit log", async () => {
+    asAdmin();
+    await localOperations.resetDemoData();
+    const audit = getState().audit;
+    // The seed carries its own history; the reset entry sits on top of
+    // it, newest first, naming the employee who performed the reset.
+    expect(audit[0].action).toBe("Demo data reset");
+    expect(audit[0].employeeId).toBe("emp_01");
+    expect(audit[0].details).toContain("reset to the seeded state");
   });
 });

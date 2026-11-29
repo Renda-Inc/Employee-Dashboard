@@ -806,12 +806,21 @@ function cancelClosureRequest(customerId: string, note: string) {
     throw new RuleError("Say why the request is being cancelled (at least 5 characters).");
   setState((d) => {
     const x = d.customers.find((y) => y.id === customerId)!;
+    // Cancelling stays allowed after the step-2 payout has been sent
+    // (the customer took their money out and decided to stay; the
+    // account simply continues at zero), but the record must say the
+    // payout happened: Interac cannot be recalled, and a reader of
+    // this request or the audit log should never have to guess
+    // whether money left (audit fix, user, 2026-11-28).
+    const payoutNote = req.payoutSentAt
+      ? ` A payout of $${(req.payoutAmount ?? 0).toFixed(2)} was already sent by Interac on ${fmtDay(req.payoutSentAt)} (reference ${req.payoutReference ?? "not recorded"}) before this cancellation; it cannot be recalled, and the account continues at a zero balance.`
+      : "";
     x.closureRequest = {
       ...req,
       status: "Cancelled",
       resolvedAt: now(),
       resolvedBy: d.currentEmployeeId,
-      resolutionNote: note.trim(),
+      resolutionNote: note.trim() + payoutNote,
     };
     x.updatedAt = now();
     pushAudit(d, {
@@ -821,11 +830,11 @@ function cancelClosureRequest(customerId: string, note: string) {
       entityId: customerId,
       entityLabel: name(x),
       outcome: "Success",
-      details: `The customer asked to close their account in the app on ${fmtDay(req.requestedAt)} (reason: ${req.reason}); the request was cancelled without closing. ${note.trim()}`,
+      details: `The customer asked to close their account in the app on ${fmtDay(req.requestedAt)} (reason: ${req.reason}); the request was cancelled without closing.${payoutNote} ${note.trim()}`,
       before: { closureRequestStatus: req.status },
       after: { closureRequestStatus: "Cancelled" },
     });
-    activity(d, customerId, "Profile", `Closure request cancelled: ${note.trim()}`);
+    activity(d, customerId, "Profile", `Closure request cancelled: ${note.trim()}${payoutNote}`);
   });
 }
 
@@ -1606,6 +1615,17 @@ function updateCase(
     if (!emp || emp.status !== "Active" || !can(emp.role, "support.manage"))
       throw new RuleError("That employee is not authorized to handle support cases.");
   }
+  // A save that changes nothing must not write an audit entry or bump
+  // the case's updated time: the audit log should only record updates
+  // that actually happened (same rule as updateCustomer; audit fix,
+  // user, 2026-11-28).
+  const changed =
+    (patch.status !== undefined && patch.status !== sc.status) ||
+    (patch.priority !== undefined && patch.priority !== sc.priority) ||
+    (patch.assignedEmployeeId !== undefined &&
+      patch.assignedEmployeeId !== sc.assignedEmployeeId) ||
+    (patch.resolution !== undefined && patch.resolution !== sc.resolution);
+  if (!changed) throw new RuleError("No changes to save.");
   setState((d) => {
     const x = d.supportCases.find((y) => y.id === id)!;
     const before: Record<string, unknown> = {};
@@ -2854,6 +2874,36 @@ const asAsync =
   (...args: A): Promise<R> =>
     Promise.resolve().then(() => fn(...args));
 
+/** Resets the demo dataset. Destructive and dataset-wide, so it takes
+ * the same permission as the rest of Settings. The actor is captured
+ * before the reset replaces the dataset (and its audit log), and one
+ * trace entry is left at the head of the fresh audit log naming who
+ * reset it and when, so a reset never looks like the data was always
+ * pristine (audit fix, user, 2026-11-28). Demo-only; the real backend
+ * has no reset. Registered directly, not via asAsync, because
+ * resetState is itself async. */
+async function resetDemoData(): Promise<void> {
+  authorize("settings.manage", "Reset demo data", "Settings", "Dataset", "demo", "Demo dataset");
+  const actor = currentEmployee();
+  await resetState();
+  setState((d) => {
+    d.audit.unshift({
+      id: uid("aud"),
+      timestamp: now(),
+      employeeId: actor.id,
+      action: "Demo data reset",
+      module: "Settings",
+      entityType: "Dataset",
+      entityId: "demo",
+      entityLabel: "Demo dataset",
+      outcome: "Success",
+      details: `Demo data was reset to the seeded state by ${actor.name}. This entry is the first record in the fresh dataset; everything before the reset was replaced.`,
+      before: {},
+      after: {},
+    });
+  });
+}
+
 export const localOperations: OperationsService = {
   updateCustomer: asAsync(updateCustomer),
   restrictCustomer: asAsync(restrictCustomer),
@@ -2899,11 +2949,5 @@ export const localOperations: OperationsService = {
   markNotificationsRead: asAsync(markNotificationsRead),
   updatePreferences: asAsync(updatePreferences),
   updateOperationalSettings: asAsync(updateOperationalSettings),
-  resetDemoData: asAsync(() => {
-    // Destructive and dataset-wide, so it takes the same permission as
-    // the rest of Settings (it previously had no check at all, in the
-    // service or on the settings page).
-    authorize("settings.manage", "Reset demo data", "Settings", "Dataset", "demo", "Demo dataset");
-    resetState();
-  }),
+  resetDemoData,
 };
