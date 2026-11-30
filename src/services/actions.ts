@@ -688,6 +688,14 @@ function closeCustomer(
         goalsClosed += 1;
       }
     }
+    // Cashback forfeiture (user, 2026-11-29, revisiting the parked
+    // item): unpaid cashback is forfeited when the account closes.
+    // It returns to the company, is never paid out afterwards, and
+    // the Cashback screen shows the customer at zero.
+    for (const e of d.cashbackEntries) {
+      if (e.customerId === customerId && (e.status === "Accruing" || e.status === "Accrued"))
+        e.status = "Forfeited";
+    }
     const sub = d.subscriptions.find((s) => s.customerId === customerId);
     if (sub && sub.subscriptionStatus !== "Canceled") {
       sub.subscriptionStatus = "Canceled";
@@ -3073,7 +3081,11 @@ function updateOperationalSettings(patch: Partial<OperationalSettings>) {
  * Cashback screen. Entries still Accruing belong to the current month
  * and are not touched, and a run with nothing accrued is rejected, so
  * a payout can never be duplicated by running it twice. Crediting an
- * account is a Banking Operations action (accounts.manage). */
+ * account is a Banking Operations action (accounts.manage).
+ * A closed customer is never paid (user, 2026-11-29): closure already
+ * forfeits their entries, and any Accrued entries a closed customer
+ * still holds (state saved before forfeiture existed) are forfeited
+ * here instead of paid, so run totals count only money credited. */
 function runCashbackPayout() {
   const db = getState();
   authorize(
@@ -3084,7 +3096,12 @@ function runCashbackPayout() {
     "month-end",
     "Month-end cashback payout",
   );
-  const due = db.cashbackEntries.filter((e) => e.status === "Accrued");
+  const closedIds = new Set(
+    db.customers.filter((c) => c.customerStatus === "Closed").map((c) => c.id),
+  );
+  const due = db.cashbackEntries.filter(
+    (e) => e.status === "Accrued" && !closedIds.has(e.customerId),
+  );
   if (!due.length)
     throw new RuleError(
       "There is no accrued cashback waiting to be paid. A payout can run once a month has closed and its cashback has accrued.",
@@ -3094,6 +3111,9 @@ function runCashbackPayout() {
   const periodText = periods.map(cashbackPeriodLabel).join(", ");
   const round2 = (n: number) => Math.round(n * 100) / 100;
   setState((d) => {
+    for (const e of d.cashbackEntries) {
+      if (e.status === "Accrued" && closedIds.has(e.customerId)) e.status = "Forfeited";
+    }
     const byCustomer = new Map<string, string[]>();
     for (const e of due) {
       const ids = byCustomer.get(e.customerId) ?? [];

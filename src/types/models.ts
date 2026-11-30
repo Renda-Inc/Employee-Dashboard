@@ -230,7 +230,7 @@ export type TransferType = "RenPay" | "Interac" | "Account-to-Account";
  * every accrued entry into the customer's Smart Spend (Paid). Rates are
  * program parameters (CASHBACK_RATE_PCT in rules.ts), not settings this
  * admin can change. */
-export type CashbackStatus = "Accruing" | "Accrued" | "Paid";
+export type CashbackStatus = "Accruing" | "Accrued" | "Paid" | "Forfeited";
 export interface CashbackEntry {
   id: string;
   customerId: string;

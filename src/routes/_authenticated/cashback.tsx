@@ -1,6 +1,6 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
-import { BadgePercent, CalendarClock, Coins, HandCoins, Users } from "lucide-react";
+import { BadgePercent, CalendarClock, Coins, HandCoins, Undo2, Users } from "lucide-react";
 import { useDB } from "@/services/store";
 import { operations } from "@/services/api";
 import { cashbackSummary } from "@/services/selectors";
@@ -35,6 +35,7 @@ interface CustomerRow {
   awaiting: number;
   accruing: number;
   paidTotal: number;
+  forfeited: number;
   lastPaidAt: string | null;
 }
 
@@ -79,6 +80,16 @@ function CashbackPage() {
       note: `Everyday earns ${CASHBACK_RATE_PCT.Everyday}% and Plus earns ${CASHBACK_RATE_PCT.Plus}% on card purchases`,
       icon: Users,
     },
+    ...(s.forfeitedTotal > 0
+      ? [
+          {
+            label: "Forfeited on closure",
+            value: fmtMoney(s.forfeitedTotal),
+            note: `${s.forfeitedEntries} entries returned to Renda when accounts closed`,
+            icon: Undo2,
+          },
+        ]
+      : []),
   ];
 
   const customerRows: CustomerRow[] = s.byCustomer.filter((r) => {
@@ -125,6 +136,13 @@ function CashbackPage() {
       className: "align-top",
       cell: (r) => (r.paidTotal > 0 ? fmtMoney(r.paidTotal) : "None"),
       sort: (r) => r.paidTotal,
+    },
+    {
+      key: "forfeited",
+      header: "Forfeited on closure",
+      className: "align-top",
+      cell: (r) => (r.forfeited > 0 ? fmtMoney(r.forfeited) : "None"),
+      sort: (r) => r.forfeited,
     },
     {
       key: "last",
@@ -216,7 +234,7 @@ function CashbackPage() {
     <>
       <PageHeader
         title="Cashback"
-        subtitle="Cashback accrues on card purchases through the month and is paid into Smart Spend in one payout at month end. Rates are set by the program, not in this admin."
+        subtitle="Cashback accrues on card purchases through the month and is paid into Smart Spend in one payout at month end. Rates are set by the program, not in this admin. Cashback that is still unpaid when an account closes is forfeited to Renda and is never paid out."
       />
       <div className="mb-8 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {stats.map((k) => (

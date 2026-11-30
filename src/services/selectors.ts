@@ -366,6 +366,7 @@ export interface CashbackCustomerRow {
   awaiting: number;
   accruing: number;
   paidTotal: number;
+  forfeited: number;
   lastPaidAt: string | null;
 }
 export interface CashbackSummary {
@@ -376,6 +377,8 @@ export interface CashbackSummary {
   accruingTotal: number;
   accruingEntries: number;
   paidTotal: number;
+  forfeitedTotal: number;
+  forfeitedEntries: number;
   earnerCount: number;
   byCustomer: CashbackCustomerRow[];
   lastRun: DB["cashbackPayoutRuns"][number] | null;
@@ -386,21 +389,41 @@ export interface CashbackSummary {
  * been paid, overall and per customer. */
 export function cashbackSummary(db: DB): CashbackSummary {
   const round2 = (n: number) => Math.round(n * 100) / 100;
-  const accrued = db.cashbackEntries.filter((e) => e.status === "Accrued");
-  const accruing = db.cashbackEntries.filter((e) => e.status === "Accruing");
+  // Forfeiture (user, 2026-11-29): a closed customer's unpaid cashback
+  // belongs to the company. Entries are marked Forfeited at closure;
+  // a closed customer's still-open entries (state saved before that)
+  // count as forfeited here too, so the customer shows zero awaiting
+  // and zero accruing either way.
+  const closedIds = new Set(
+    db.customers.filter((c) => c.customerStatus === "Closed").map((c) => c.id),
+  );
+  const isForfeited = (e: DB["cashbackEntries"][number]) =>
+    e.status === "Forfeited" ||
+    (closedIds.has(e.customerId) && (e.status === "Accrued" || e.status === "Accruing"));
+  const accrued = db.cashbackEntries.filter((e) => e.status === "Accrued" && !isForfeited(e));
+  const accruing = db.cashbackEntries.filter((e) => e.status === "Accruing" && !isForfeited(e));
   const paid = db.cashbackEntries.filter((e) => e.status === "Paid");
+  const forfeited = db.cashbackEntries.filter(isForfeited);
   const byId = new Map<string, CashbackCustomerRow>();
   const row = (cid: string): CashbackCustomerRow => {
     let r = byId.get(cid);
     if (!r) {
-      r = { customerId: cid, awaiting: 0, accruing: 0, paidTotal: 0, lastPaidAt: null };
+      r = {
+        customerId: cid,
+        awaiting: 0,
+        accruing: 0,
+        paidTotal: 0,
+        forfeited: 0,
+        lastPaidAt: null,
+      };
       byId.set(cid, r);
     }
     return r;
   };
   for (const e of db.cashbackEntries) {
     const r = row(e.customerId);
-    if (e.status === "Accrued") r.awaiting = round2(r.awaiting + e.amount);
+    if (isForfeited(e)) r.forfeited = round2(r.forfeited + e.amount);
+    else if (e.status === "Accrued") r.awaiting = round2(r.awaiting + e.amount);
     else if (e.status === "Accruing") r.accruing = round2(r.accruing + e.amount);
     else {
       r.paidTotal = round2(r.paidTotal + e.amount);
@@ -415,6 +438,8 @@ export function cashbackSummary(db: DB): CashbackSummary {
     awaitingPeriods: [...new Set(accrued.map((e) => e.period))].sort(),
     accruingTotal: round2(accruing.reduce((s, e) => s + e.amount, 0)),
     accruingEntries: accruing.length,
+    forfeitedTotal: round2(forfeited.reduce((s, e) => s + e.amount, 0)),
+    forfeitedEntries: forfeited.length,
     paidTotal: round2(paid.reduce((s, e) => s + e.amount, 0)),
     earnerCount: byId.size,
     byCustomer: [...byId.values()].sort(
