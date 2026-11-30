@@ -41,7 +41,9 @@ function BatchDetail() {
   const { batchId } = Route.useParams();
   const db = useDB();
   const L = lookup(db);
-  const canView = usePermission("cards.view");
+  // Same gate as the manufacturing index: manufacturing.manage, so
+  // card roles without manufacturing access cannot open a batch.
+  const canView = usePermission("manufacturing.manage");
   const canManage = usePermission("manufacturing.manage");
   const b = db.batches.find((x) => x.id === batchId);
   if (!canView) return <NoAccess what="manufacturing batches" />;

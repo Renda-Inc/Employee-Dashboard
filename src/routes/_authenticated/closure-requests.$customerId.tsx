@@ -196,13 +196,18 @@ function ClosureRequestDetail() {
               ["Requested", fmtDateTime(req.requestedAt)],
               ["Smart Spend, when requested", fmtMoney(req.balances.smartSpend)],
               ["Request status", <StatusBadge key="rs" status={req.status} />],
-              ["Reason for leaving", req.reason],
+              ["Reason", req.reason],
               ["Sense Save, when requested", fmtMoney(req.balances.senseSave)],
               ["Customer status", <StatusBadge key="cs" status={c.customerStatus} />],
-              ["Feedback", req.feedback || "None given"],
+              [
+                req.initiatedBy === "Employee" ? "Closure note" : "Feedback",
+                req.initiatedBy === "Employee"
+                  ? req.note || "None given"
+                  : req.feedback || "None given",
+              ],
               ["Of which in savings goals", fmtMoney(req.balances.goals)],
               ["Plan", sub ? `${sub.plan} (${sub.subscriptionStatus})` : "None"],
-              ["Payout email chosen by customer", req.payoutEmail],
+              ["Payout email", req.payoutEmail],
               ["Total, when requested", fmtMoney(req.balances.total)],
               [
                 "Assigned to",
@@ -210,7 +215,12 @@ function ClosureRequestDetail() {
                   ? `${L.empName(req.assignedTo)}${req.assignedAt ? ` since ${fmtDate(req.assignedAt)}` : ""}${req.assignedBy ? `, by ${L.empName(req.assignedBy)}` : ""}`
                   : "Unassigned",
               ],
-              ["Source", "Customer app"],
+              [
+                "Initiated by",
+                req.initiatedBy === "Employee"
+                  ? `Employee${req.initiatedByEmployeeId ? `: ${L.empName(req.initiatedByEmployeeId)}` : ""}`
+                  : "Customer (in the app)",
+              ],
               ["Total balance now", fmtMoney(live.total)],
               [
                 "Payout",
@@ -385,7 +395,7 @@ function ClosureRequestDetail() {
                     disabled={!canLifecycle}
                   />
                   <p className="text-[12px] text-muted-foreground">
-                    The email the customer chose in the app. Correct it here only if they gave a
+                    The payout email on the request. Correct it here only if the customer gave a
                     wrong one; the correction is recorded on the closure.
                   </p>
                 </div>

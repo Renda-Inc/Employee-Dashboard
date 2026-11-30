@@ -42,7 +42,11 @@ function Manufacturing() {
   const db = useDB();
   const L = lookup(db);
   const navigate = useNavigate();
-  const canView = usePermission("cards.view");
+  // Manufacturing is the Card Operations workspace (user, 2026-11-29):
+  // viewing it takes manufacturing.manage, not cards.view, so roles
+  // that merely work with cards (Customer Support above all) never
+  // land on this screen.
+  const canView = usePermission("manufacturing.manage");
   const canManage = usePermission("manufacturing.manage");
   const [tab, setTab] = useState<Tab>("Eligible Orders");
   const [sel, setSel] = useState<string[]>([]);

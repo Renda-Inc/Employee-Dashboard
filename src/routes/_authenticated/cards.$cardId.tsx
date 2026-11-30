@@ -69,6 +69,7 @@ function CardDetail() {
   const L = lookup(db);
   const navigate = useNavigate();
   const allowed = usePermission("cards.view");
+  const canManufacturing = usePermission("manufacturing.manage");
   const canLock = usePermission("cards.lock");
   const canReplace = usePermission("cards.replace");
   const [open, setOpen] = useState(false);
@@ -252,13 +253,17 @@ function CardDetail() {
                 [
                   "Manufacturing batch",
                   batch ? (
-                    <Link
-                      to="/cards/manufacturing/$batchId"
-                      params={{ batchId: batch.id }}
-                      className="text-primary"
-                    >
-                      {batch.batchReference}
-                    </Link>
+                    canManufacturing ? (
+                      <Link
+                        to="/cards/manufacturing/$batchId"
+                        params={{ batchId: batch.id }}
+                        className="text-primary"
+                      >
+                        {batch.batchReference}
+                      </Link>
+                    ) : (
+                      <span>{batch.batchReference}</span>
+                    )
                   ) : (
                     "-"
                   ),

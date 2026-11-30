@@ -11,6 +11,7 @@ import { EMPLOYEES } from "@/data/demo/seed";
 
 const asAnalyst = () => syncDirectory("emp_07", EMPLOYEES); // Read-Only Analyst
 const asSupport = () => syncDirectory("emp_02", EMPLOYEES); // Customer Support
+const asCompliance = () => syncDirectory("emp_04", EMPLOYEES); // Compliance
 
 const anyCustomer = () => getState().customers.find((c) => c.customerStatus === "Active")!;
 const anyCard = () => getState().cards[0]!;
@@ -45,11 +46,7 @@ describe("permission denials for money and lifecycle operations", () => {
     );
     await expect(localOperations.runCashbackPayout()).rejects.toBeInstanceOf(PermissionError);
     await expect(
-      localOperations.closeCustomer(c.id, {
-        reason: "Customer request",
-        note,
-        payoutEmail: c.email,
-      }),
+      localOperations.createClosureRequest(c.id, { reason: "Customer request", note }),
     ).rejects.toBeInstanceOf(PermissionError);
 
     // Every refusal was written to the audit log as Denied.
@@ -64,6 +61,40 @@ describe("permission denials for money and lifecycle operations", () => {
     await expect(
       localOperations.liftRestriction(c.id, "Trying to lift as support"),
     ).rejects.toBeInstanceOf(PermissionError);
+  });
+
+  it("each restriction kind belongs to its own team (user, 2026-11-29)", async () => {
+    const note = "Restriction ownership test note";
+    // Compliance cannot place an operational freeze: freezes are
+    // Customer Support's (and Banking Operations').
+    asCompliance();
+    const a = anyCustomer();
+    await expect(
+      localOperations.restrictCustomer(a.id, "Operational Freeze", "Suspected fraud", note),
+    ).rejects.toBeInstanceOf(PermissionError);
+    // But a compliance hold is exactly Compliance's action.
+    await localOperations.restrictCustomer(a.id, "Compliance Hold", "AML review", note);
+    expect(getState().customers.find((c) => c.id === a.id)!.restriction?.kind).toBe(
+      "Compliance Hold",
+    );
+
+    // Customer Support cannot place a compliance hold.
+    asSupport();
+    const b = anyCustomer();
+    await expect(
+      localOperations.restrictCustomer(b.id, "Compliance Hold", "AML review", note),
+    ).rejects.toBeInstanceOf(PermissionError);
+    // But an operational freeze is exactly Support's action.
+    await localOperations.restrictCustomer(b.id, "Operational Freeze", "Suspected fraud", note);
+    expect(getState().customers.find((c) => c.id === b.id)!.restriction?.kind).toBe(
+      "Operational Freeze",
+    );
+  });
+
+  it("Customer Support cannot open card manufacturing (user, 2026-11-29)", async () => {
+    asSupport();
+    const order = getState().cardOrders.find((o) => o.orderStatus === "Eligible")!;
+    await expect(localOperations.createBatch([order.id])).rejects.toBeInstanceOf(PermissionError);
   });
 
   it("positive control: Support can cancel a pending Interac transfer", async () => {

@@ -32,6 +32,7 @@ import {
   billingDowngradeDue,
   cashbackPeriodLabel,
   CLOSURE_REASONS,
+  closureBalanceSnapshot,
   FREEZE_REASONS,
   HOLD_REASONS,
   payableBalance,
@@ -321,15 +322,17 @@ function restrictCustomer(customerId: string, kind: RestrictionKind, reason: str
     c.customerStatus === "Restricted" &&
     c.restriction?.kind === "Operational Freeze" &&
     kind === "Compliance Hold";
-  // A customer can be restricted from Active or from Setup In Progress:
-  // accounts are issued and live in both states, and a stolen phone or a
-  // fraud concern does not wait for setup to finish. Earlier stages have
-  // no accounts and nothing outbound to block.
-  if (c.customerStatus !== "Active" && c.customerStatus !== "Setup In Progress" && !escalating)
+  // A customer can be restricted at any stage before closure (the
+  // stage guard widened, user, 2026-11-29): restriction is the gate
+  // into the closure process, so records that have not reached
+  // issuance (failed KYC, abandoned onboarding) still need to be
+  // freezable, or they could never be closed at all. For those stages
+  // the restriction is procedural: there is nothing outbound to block
+  // yet, and lifting restores the stage they were in.
+  if (c.customerStatus === "Closed") throw new RuleError("This customer is already closed.");
+  if (c.customerStatus === "Restricted" && !escalating)
     throw new RuleError(
-      c.customerStatus === "Restricted"
-        ? "This customer is already restricted. Only an operational freeze can be escalated to a compliance hold."
-        : `A customer can only be restricted once their accounts are issued (current: ${c.customerStatus}).`,
+      "This customer is already restricted. Only an operational freeze can be escalated to a compliance hold.",
     );
   setState((d) => {
     const x = d.customers.find((y) => y.id === customerId)!;
@@ -496,17 +499,103 @@ function sendInteracPayout(
   return { total: Math.round(total * 100) / 100, reference };
 }
 
-/** Closes a customer (product rule, user, 2026-11-17). Customer-requested
- * or bank-initiated. Any remaining balance is sent to the customer by
- * Interac e-Transfer, to an Interac email they chose or the one on their
- * account, so balances reach zero as part of the closure. Savings goals
- * close and their funds are part of the Sense Save balance paid out.
- * The Plus subscription is cancelled with no refund, and every card
- * becomes inactive. */
+/** Starts an employee-initiated closure (product rule, user,
+ * 2026-11-29, superseding the direct admin close): closure is a
+ * process, never an instant action. The account must be Restricted
+ * first (a freeze or a hold; that is also why restriction is now
+ * available at every stage), and this action only documents the
+ * closure and forwards it to Closure Requests as a Pending request
+ * with the employee recorded as the initiator. Nothing is paid out
+ * and nothing closes here: processing (assign, payout with its
+ * security answer, complete) happens on the request, in steps. */
+function createClosureRequest(customerId: string, input: { reason: string; note: string }) {
+  const c = getCustomer(customerId);
+  authorize(
+    "customers.lifecycle",
+    "Request account closure",
+    "Customers",
+    "Customer",
+    customerId,
+    name(c),
+  );
+  if (c.customerStatus === "Closed") throw new RuleError("This customer is already closed.");
+  if (c.customerStatus !== "Restricted")
+    throw new RuleError(
+      "An account has to be restricted before it can be closed. Place an operational freeze or a compliance hold first, then request the closure.",
+    );
+  if (c.closureRequest?.status === "Pending" || c.closureRequest?.status === "In Progress")
+    throw new RuleError(
+      "This customer already has an open closure request. Process that one instead.",
+    );
+  if (!(CLOSURE_REASONS as readonly string[]).includes(input.reason))
+    throw new RuleError(
+      `"${input.reason}" is not a closure reason. Use one of: ${CLOSURE_REASONS.join(", ")}.`,
+    );
+  if (input.note.trim().length < 5)
+    throw new RuleError("A note is required (at least 5 characters).");
+  capText("Note", input.note, MAX_NOTE);
+  const db = getState();
+  const snapshot = closureBalanceSnapshot(db.accounts, db.goals, customerId);
+  setState((d) => {
+    const x = d.customers.find((y) => y.id === customerId)!;
+    x.closureRequest = {
+      requestedAt: now(),
+      initiatedBy: "Employee",
+      initiatedByEmployeeId: d.currentEmployeeId,
+      note: input.note.trim(),
+      reason: input.reason,
+      feedback: "",
+      payoutEmail: x.email,
+      balances: snapshot,
+      status: "Pending",
+      assignedTo: null,
+      assignedAt: null,
+      assignedBy: null,
+      processingMethod: null,
+      payoutReference: null,
+      payoutSentAt: null,
+      payoutSentBy: null,
+      payoutAmount: null,
+      payoutSecurityAnswer: null,
+      resolvedAt: null,
+      resolvedBy: null,
+      resolutionNote: null,
+    };
+    x.updatedAt = now();
+    pushAudit(d, {
+      action: "Closure requested by employee",
+      module: "Customers",
+      entityType: "Customer",
+      entityId: customerId,
+      entityLabel: name(x),
+      outcome: "Success",
+      details: `${input.reason}. Closure requested from the admin and forwarded to Closure Requests for processing; the account itself is not closed yet. ${input.note.trim()}`,
+      before: { closureRequestStatus: null },
+      after: { closureRequestStatus: "Pending", initiatedBy: "Employee" },
+    });
+    activity(
+      d,
+      customerId,
+      "Profile",
+      `Closure requested by an employee (${input.reason}) and sent to Closure Requests`,
+    );
+  });
+}
+
+/** Completes a closure. Internal: the only caller is
+ * processClosureRequest, and the guard below keeps it that way
+ * (user, 2026-11-29): a closure can only complete as the final step
+ * of an open closure request, so there is no path that closes a
+ * customer instantly from their profile. Any remaining balance is
+ * sent to the customer by Interac e-Transfer, to an Interac email
+ * they chose or the one on their account, so balances reach zero as
+ * part of the closure. Savings goals close and their funds are part
+ * of the Sense Save balance paid out. The Plus subscription is
+ * cancelled with no refund, and every card becomes inactive. */
 function closeCustomer(
   customerId: string,
   input: { reason: string; note: string; payoutEmail: string },
-  source: "Admin" | "Customer app request" = "Admin",
+  source: "Customer app request" | "Employee request",
   opts?: {
     payoutAlreadySent?: { amount: number; reference: string | null };
     processingMethod?: "Automated" | "None";
@@ -515,10 +604,12 @@ function closeCustomer(
   const c = getCustomer(customerId);
   authorize("customers.lifecycle", "Close customer", "Customers", "Customer", customerId, name(c));
   if (c.customerStatus === "Closed") throw new RuleError("This customer is already closed.");
-  // Closure deactivates the customer's Renda account itself, not just
-  // their banking accounts, so it is available at every lifecycle stage,
-  // including a customer who only just registered and has no accounts or
-  // balance yet (product rule, user, 2026-11-23).
+  // Closure is a process (user, 2026-11-29): it completes only as the
+  // final step of an open closure request. There is no direct close.
+  if (c.closureRequest?.status !== "Pending" && c.closureRequest?.status !== "In Progress")
+    throw new RuleError(
+      "This closure is not being processed from an open closure request. Closures complete through Closure Requests only.",
+    );
   if (input.note.trim().length < 5)
     throw new RuleError("A note is required (at least 5 characters).");
   if (!(CLOSURE_REASONS as readonly string[]).includes(input.reason))
@@ -655,7 +746,7 @@ function closeCustomer(
       previousStatus: returnStatus,
       accountStatuses,
     };
-    // A direct admin close also fulfils an open app closure request,
+    // Completing the closure fulfils the open request it belongs to,
     // so the request can never be processed a second time afterwards.
     if (x.closureRequest?.status === "Pending" || x.closureRequest?.status === "In Progress") {
       x.closureRequest = {
@@ -665,14 +756,11 @@ function closeCustomer(
         resolvedBy: d.currentEmployeeId,
         processingMethod: opts?.processingMethod ?? (paidTotal > 0 ? "Automated" : "None"),
         payoutReference,
-        resolutionNote:
-          source === "Customer app request"
-            ? total > 0
-              ? "Processed from the admin panel: balance paid out by Interac and account closed."
-              : "Processed from the admin panel: no balance to pay out, account closed."
-            : step2
-              ? "Fulfilled by a direct admin closure; the payout was already sent in step 2 of this request and is adopted into the closure record."
-              : "Fulfilled by a direct admin closure.",
+        resolutionNote: step2
+          ? "The payout was already sent in step 2 of this request and is adopted into the closure record."
+          : total > 0
+            ? "Processed from the admin panel: balance paid out by Interac and account closed."
+            : "Processed from the admin panel: no balance to pay out, account closed.",
       };
     }
     x.updatedAt = now();
@@ -847,7 +935,7 @@ function sendClosurePayout(
   });
 }
 
-/** Final step of processing a closure the customer requested in the app
+/** Final step of processing a closure request, whoever initiated it
  * (product rule, user, 2026-11-23, stepped 2026-11-24, payout split
  * into its own step 2026-11-28). The closure completes only once the
  * payout has been sent in step 2, or straight away when the balance
@@ -884,17 +972,31 @@ function processClosureRequest(customerId: string) {
     throw new RuleError(
       "Send the payout in step 2 before completing the closure. The closure stays locked until the balance has been paid out by Interac.",
     );
+  const employeeInitiated = req.initiatedBy === "Employee";
+  const initiatorName = req.initiatedByEmployeeId
+    ? (getState().employees.find((e) => e.id === req.initiatedByEmployeeId)?.name ?? "an employee")
+    : null;
   const note =
-    `Processed the closure requested in the app on ${fmtDay(req.requestedAt)}. ` +
+    (employeeInitiated
+      ? `Processed the closure requested by ${initiatorName} in the admin on ${fmtDay(req.requestedAt)}. `
+      : `Processed the closure requested in the app on ${fmtDay(req.requestedAt)}. `) +
     `Reason given: ${req.reason}.` +
     (req.feedback ? ` Feedback: "${req.feedback}"` : "") +
+    (employeeInitiated && req.note ? ` Closure note: "${req.note}"` : "") +
     (req.payoutSentAt
       ? ` Payout of $${(req.payoutAmount ?? 0).toFixed(2)} sent by Interac to ${req.payoutEmail} in step 2 (reference ${req.payoutReference ?? "recorded"}).`
       : " No payout was needed: the balance was zero when the closure was processed.");
   closeCustomer(
     customerId,
-    { reason: "Customer request", note, payoutEmail: req.payoutEmail },
-    "Customer app request",
+    {
+      // An employee-initiated request closes under its own documented
+      // reason; a customer exit reason maps to the closure record's
+      // "Customer request", as before.
+      reason: employeeInitiated ? req.reason : "Customer request",
+      note,
+      payoutEmail: req.payoutEmail,
+    },
+    employeeInitiated ? "Employee request" : "Customer app request",
     {
       processingMethod: req.payoutSentAt ? "Automated" : "None",
       payoutAlreadySent: req.payoutSentAt
@@ -904,8 +1006,8 @@ function processClosureRequest(customerId: string) {
   );
 }
 
-/** Cancels a pending app closure request without closing the account,
- * for example when the customer changes their mind after talking to
+/** Cancels an open closure request without closing the account, for
+ * example when the customer changes their mind after talking to
  * support. The request stays on the record as Cancelled. */
 function cancelClosureRequest(customerId: string, note: string) {
   const c = getCustomer(customerId);
@@ -949,7 +1051,7 @@ function cancelClosureRequest(customerId: string, note: string) {
       entityId: customerId,
       entityLabel: name(x),
       outcome: "Success",
-      details: `The customer asked to close their account in the app on ${fmtDay(req.requestedAt)} (reason: ${req.reason}); the request was cancelled without closing.${payoutNote} ${note.trim()}`,
+      details: `${req.initiatedBy === "Employee" ? "An employee requested this account closure in the admin" : "The customer asked to close their account in the app"} on ${fmtDay(req.requestedAt)} (reason: ${req.reason}); the request was cancelled without closing.${payoutNote} ${note.trim()}`,
       before: { closureRequestStatus: req.status },
       after: { closureRequestStatus: "Cancelled" },
     });
@@ -3106,7 +3208,7 @@ export const localOperations: OperationsService = {
   updateCustomer: asAsync(updateCustomer),
   restrictCustomer: asAsync(restrictCustomer),
   liftRestriction: asAsync(liftRestriction),
-  closeCustomer: asAsync(closeCustomer),
+  createClosureRequest: asAsync(createClosureRequest),
   assignClosureRequest: asAsync(assignClosureRequest),
   processClosureRequest: asAsync(processClosureRequest),
   cancelClosureRequest: asAsync(cancelClosureRequest),

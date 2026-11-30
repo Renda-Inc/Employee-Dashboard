@@ -85,7 +85,7 @@ export function attentionQueue(db: DB): QueueItem[] {
             ? "Closure being processed"
             : "Closure requested",
         record: fullName(c),
-        detail: `Asked to close from the app · reason: ${c.closureRequest.reason} · ${c.closureRequest.balances.total > 0 ? `$${c.closureRequest.balances.total.toFixed(2)} to pay out to ${c.closureRequest.payoutEmail}` : "no balance to pay out"}${assignee ? ` · assigned to ${assignee.name}` : ""}`,
+        detail: `${c.closureRequest.initiatedBy === "Employee" ? "Closure requested by an employee" : "Asked to close from the app"} · reason: ${c.closureRequest.reason} · ${c.closureRequest.balances.total > 0 ? `$${c.closureRequest.balances.total.toFixed(2)} to pay out to ${c.closureRequest.payoutEmail}` : "no balance to pay out"}${assignee ? ` · assigned to ${assignee.name}` : ""}`,
         at: c.closureRequest.requestedAt,
         action: "Review",
         to: "/closure-requests/$customerId",

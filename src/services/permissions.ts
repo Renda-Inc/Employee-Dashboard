@@ -82,7 +82,11 @@ export const ROLE_PERMISSIONS: Record<Role, Permission[]> = {
   Compliance: [
     "customers.view",
     "customers.lifecycle",
-    "customers.restrict",
+    // No customers.restrict (user, 2026-11-29): each restriction kind
+    // belongs to the team that owns it. Compliance places and lifts
+    // compliance holds; operational freezes belong to Customer
+    // Support (and Banking Operations). Compliance can still escalate
+    // a freeze to a hold, which is a hold action.
     "customers.hold",
     "kyc.view",
     "kyc.decide",

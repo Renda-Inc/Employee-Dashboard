@@ -1,5 +1,5 @@
 // Audit fixes (user, 2026-11-28): KYC and issuance actions can never
-// resurrect a Closed customer; a direct admin close adopts a step-2
+// resurrect a Closed customer; completing a closure adopts a step-2
 // closure payout into the closure record instead of overwriting it; a
 // draft manufacturing batch can be cancelled, returning its orders to
 // the eligible pool without deleting the requests; reactivation is a
@@ -15,23 +15,55 @@ import { payableBalance as payable } from "@/services/rules";
 const asAdmin = () => syncDirectory("emp_01", EMPLOYEES);
 const cust = (id: string) => getState().customers.find((c) => c.id === id)!;
 
+// Closures complete through the request process (user, 2026-11-29):
+// restrict the account, request the closure, assign it, send the
+// payout if a balance is payable, then process it.
+const closeViaRequest = async (customerId: string, note: string) => {
+  const start = cust(customerId);
+  if (start.customerStatus !== "Restricted" && start.customerStatus !== "Closed") {
+    await localOperations.restrictCustomer(
+      customerId,
+      "Operational Freeze",
+      "Customer request",
+      note,
+    );
+  }
+  const open =
+    cust(customerId).closureRequest?.status === "Pending" ||
+    cust(customerId).closureRequest?.status === "In Progress";
+  if (!open) {
+    await localOperations.createClosureRequest(customerId, {
+      reason: "Customer request",
+      note,
+    });
+  }
+  if (cust(customerId).closureRequest!.status === "Pending") {
+    await localOperations.assignClosureRequest(customerId, "emp_01", "");
+  }
+  if (
+    !cust(customerId).closureRequest!.payoutSentAt &&
+    payable(getState().accounts, customerId) > 0.009
+  ) {
+    await localOperations.sendClosurePayout(customerId, {
+      payoutEmail: cust(customerId).closureRequest!.payoutEmail,
+    });
+  }
+  await localOperations.processClosureRequest(customerId);
+};
+
 describe("audit fixes 2026-11-28", () => {
   it("KYC actions refuse a closed customer instead of resurrecting them", async () => {
     asAdmin();
     const pending = getState().customers.find(
       (c) => c.kycStatus === "Pending" && c.customerStatus !== "Closed",
     )!;
-    await localOperations.closeCustomer(pending.id, {
-      reason: "Customer request",
-      note: "Customer asked to close before finishing KYC.",
-      payoutEmail: pending.email,
-    });
+    await closeViaRequest(pending.id, "Customer asked to close before finishing KYC.");
     expect(cust(pending.id).customerStatus).toBe("Closed");
     await expect(localOperations.escalateKyc(pending.id, "Needs a look")).rejects.toThrow(/closed/);
     expect(cust(pending.id).customerStatus).toBe("Closed");
   });
 
-  it("a direct close adopts the step-2 payout into the closure record", async () => {
+  it("completing a closure adopts the step-2 payout into the closure record", async () => {
     asAdmin();
     const owen = getState().customers.find((c) => c.firstName === "Owen")!;
     const due = payable(getState().accounts, owen.id);
@@ -43,11 +75,7 @@ describe("audit fixes 2026-11-28", () => {
     const sent = cust(owen.id).closureRequest!;
     expect(sent.payoutReference).toBeTruthy();
 
-    await localOperations.closeCustomer(owen.id, {
-      reason: "Customer request",
-      note: "Closing directly from the profile after the payout was sent.",
-      payoutEmail: owen.email,
-    });
+    await localOperations.processClosureRequest(owen.id);
     const closed = cust(owen.id);
     expect(closed.customerStatus).toBe("Closed");
     expect(closed.closure!.payoutAmount).toBeCloseTo(due, 2);
@@ -91,11 +119,7 @@ describe("audit fixes 2026-11-28", () => {
         c.customerStatus === "Active" &&
         getState().subscriptions.some((s) => s.customerId === c.id && s.plan === "Plus"),
     )!;
-    await localOperations.closeCustomer(plus.id, {
-      reason: "Customer request",
-      note: "Closing to test the reactivation reset.",
-      payoutEmail: plus.email,
-    });
+    await closeViaRequest(plus.id, "Closing to test the reactivation reset.");
     expect(getState().subscriptions.find((s) => s.customerId === plus.id)!.subscriptionStatus).toBe(
       "Canceled",
     );
@@ -151,11 +175,7 @@ describe("audit fixes 2026-11-28", () => {
       .accounts.filter((a) => a.customerId === failed.id)
       .map((a) => [a.id, a.accountStatus] as const);
     expect(shellsBefore.length).toBeGreaterThan(0);
-    await localOperations.closeCustomer(failed.id, {
-      reason: "Failed KYC",
-      note: "Closing a customer whose issuance never completed.",
-      payoutEmail: failed.email,
-    });
+    await closeViaRequest(failed.id, "Closing a customer whose issuance never completed.");
     await localOperations.reactivateCustomer(failed.id, "Appeal approved by Compliance.");
     for (const [accountId, status] of shellsBefore) {
       const a = getState().accounts.find((x) => x.id === accountId)!;

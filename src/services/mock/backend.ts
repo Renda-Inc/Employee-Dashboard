@@ -19,7 +19,7 @@ export interface MfaFactor {
 }
 
 export interface MockTables {
-  version: 4;
+  version: 5;
   roles: RoleRecord[];
   employees: EmployeeRow[];
   assignments: RoleAssignment[];
@@ -160,7 +160,7 @@ function seed(): MockTables {
     updated_at: at,
   }));
   return {
-    version: 4,
+    version: 5,
     roles,
     employees: [],
     assignments: [],
@@ -171,12 +171,14 @@ function seed(): MockTables {
   };
 }
 
-/** One-time migration from table versions 1 to 3: system roles were
+/** One-time migration from table versions 1 to 4: system roles were
  * seeded once from the code defaults and then persisted, so permission
  * changes made in code later (alfie.manage, customers.restrict,
- * customers.hold, employees.view in v3, and Card Operations gaining
- * transactions.view in v4) never reached existing browsers and the
- * directory replaced the live permission registry with the stale lists.
+ * customers.hold, employees.view in v3, Card Operations gaining
+ * transactions.view in v4, and Compliance losing customers.restrict
+ * in v5: freezes belong to Support, holds to Compliance) never
+ * reached existing browsers and the directory replaced the live
+ * permission registry with the stale lists.
  * Refreshing the system roles from the current code defaults fixes
  * that; custom roles, employees, assignments and audit history are
  * preserved, and any permission edits made after this migration persist
@@ -202,7 +204,7 @@ function migrateLegacy(t: MockTables & { version: number }): MockTables {
       });
     }
   }
-  const migrated = { ...t, version: 4 as const };
+  const migrated = { ...t, version: 5 as const };
   try {
     window.localStorage.setItem(TABLES_KEY, JSON.stringify(forPersistence(migrated)));
   } catch {
@@ -219,9 +221,12 @@ export function readTables(): MockTables {
     const raw = window.localStorage.getItem(TABLES_KEY);
     const parsed = raw ? (JSON.parse(raw) as MockTables & { version: number }) : null;
     cache =
-      parsed?.version === 4
+      parsed?.version === 5
         ? parsed
-        : parsed?.version === 1 || parsed?.version === 2 || parsed?.version === 3
+        : parsed?.version === 1 ||
+            parsed?.version === 2 ||
+            parsed?.version === 3 ||
+            parsed?.version === 4
           ? migrateLegacy(parsed)
           : seed();
   } catch {

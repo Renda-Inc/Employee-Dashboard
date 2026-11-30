@@ -28,6 +28,7 @@ function Cards() {
   const db = useDB();
   const L = lookup(db);
   const allowed = usePermission("cards.view");
+  const canManufacturing = usePermission("manufacturing.manage");
   const [q, setQ] = useState("");
   const [type, setType] = useState("all");
   const [design, setDesign] = useState("all");
@@ -91,11 +92,13 @@ function Cards() {
         title="Cards"
         subtitle="Virtual and physical Renda Mastercard records, replacements and fulfillment."
         actions={
-          <Link to="/cards/manufacturing">
-            <Button size="sm">
-              <Factory /> Card Manufacturing
-            </Button>
-          </Link>
+          canManufacturing ? (
+            <Link to="/cards/manufacturing">
+              <Button size="sm">
+                <Factory /> Card Manufacturing
+              </Button>
+            </Link>
+          ) : undefined
         }
       />
       <div className="mb-5 grid grid-cols-2 gap-px overflow-hidden rounded-lg border bg-border md:grid-cols-4 xl:grid-cols-8">

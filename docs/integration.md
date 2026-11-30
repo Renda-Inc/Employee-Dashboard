@@ -33,8 +33,10 @@ Reads (all paginated with `limit` + opaque `cursor`, returning
 - `GET /accounts?customerId=` [accounts.view]
 - `GET /transactions?customerId=&type=&status=` [transactions.view]
 - `GET /transfers?customerId=&status=` [transactions.view]
-- `GET /cards?customerId=`, `GET /card-orders?status=`,
-  `GET /manufacturing-batches` [cards.view]
+- `GET /cards?customerId=`, `GET /card-orders?status=` [cards.view],
+  `GET /manufacturing-batches` [manufacturing.manage: the
+  manufacturing screens are the Card Operations workspace, and roles
+  that merely work with cards never see them]
 - `GET /support-cases?status=` [support.view]
 - `GET /closure-requests` [customers.view]
 - `GET /subscriptions?customerId=` [subscriptions.view]
@@ -128,10 +130,13 @@ they are system or webhook events and must not be employee endpoints:
   Once a transfer is accepted it is final on both rails; RenPay return
   requests are notices to the recipient, never money movement.
 - **Closure payout is one-time and idempotent.** Step 2 of a closure
-  request sends it; step 3 and the direct admin close adopt that
-  payout (amount, email, reference) and must never create a second
-  one. A request cancelled after its payout was sent keeps the payout
-  details on the record.
+  request sends it; step 3 adopts that payout (amount, email,
+  reference) and must never create a second one. A request cancelled
+  after its payout was sent keeps the payout details on the record.
+  Closure itself is a process (2026-11-29): there is no direct close
+  endpoint. An employee starts a closure only on a Restricted account
+  via `createClosureRequest` (reason and note, initiator recorded);
+  a closure completes only as step 3 of processing a request.
 - **Cashback runs** pay only `Accrued` entries, one credit per customer
   into Smart Spend. A customer who closes before the payout forfeits
   their accrued cashback to the company: exclude closed customers from

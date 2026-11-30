@@ -109,11 +109,16 @@ export interface OperationsService {
     note: string,
   ): Promise<void>;
   liftRestriction(customerId: string, note: string): Promise<void>;
-  closeCustomer(
-    customerId: string,
-    input: { reason: string; note: string; payoutEmail: string },
-  ): Promise<void>;
-  /** Step 1 of processing: assigns an app closure request to an
+  /** Starts an employee-initiated closure (user, 2026-11-29). Closure
+   * is a process, never an instant action: the account must be
+   * Restricted first, and this only documents the closure (reason and
+   * note, with the employee recorded as initiator) and forwards it to
+   * Closure Requests as a Pending request. There is deliberately no
+   * direct close endpoint: a closure completes only by processing a
+   * request through assignClosureRequest, sendClosurePayout and
+   * processClosureRequest. */
+  createClosureRequest(customerId: string, input: { reason: string; note: string }): Promise<void>;
+  /** Step 1 of processing: assigns a closure request to an
    * employee and moves it to In Progress. Pays out nothing. */
   assignClosureRequest(customerId: string, employeeId: string, note: string): Promise<void>;
   /** Step 2 of processing: sends the balance payout by Interac, on its
@@ -125,13 +130,14 @@ export interface OperationsService {
     customerId: string,
     input: { payoutEmail: string; securityAnswer?: string },
   ): Promise<void>;
-  /** Final step of processing a closure the customer requested in the
-   * app. Completes only once the payout has been sent in step 2, or
+  /** Final step of processing a closure request, whether the customer
+   * started it in the app or an employee started it in the admin.
+   * Completes only once the payout has been sent in step 2, or
    * straight away when the balance is zero and there is nothing to
    * pay out. The closure adopts the step-2 payout and never creates a
    * second one. One-time: rejects unless the request is still open. */
   processClosureRequest(customerId: string): Promise<void>;
-  /** Cancels an open app closure request without closing the account. */
+  /** Cancels an open closure request without closing the account. */
   cancelClosureRequest(customerId: string, note: string): Promise<void>;
   reactivateCustomer(customerId: string, note: string): Promise<void>;
   /** Sends the recipient of a completed RenPay transfer a notice that the

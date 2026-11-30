@@ -127,7 +127,7 @@ function CustomerProfile() {
   const [freezeReason, setFreezeReason] = useState<string>(FREEZE_REASONS[0]);
   const [holdReason, setHoldReason] = useState<string>(HOLD_REASONS[0]);
   const [closureReason, setClosureReason] = useState<string>(CLOSURE_REASONS[0]);
-  const [payoutEmail, setPayoutEmail] = useState("");
+
   const L = lookup(db);
   const c = db.customers.find((x) => x.id === customerId);
   if (!allowed) return <NoAccess what="customer records" />;
@@ -188,41 +188,39 @@ function CustomerProfile() {
                 success="Customer is now Active"
               />
             )}
-            {(c.customerStatus === "Active" || c.customerStatus === "Setup In Progress") &&
-              canRestrict && (
-                <ActionDialog
-                  trigger={
-                    <Button size="sm" variant="outline">
-                      Place operational freeze
-                    </Button>
-                  }
-                  title="Place operational freeze"
-                  description="Blocks outbound activity only: the customer can still log in and receive money, but cannot send, spend or withdraw. Cards stop working because spending is outbound; their own status does not change. Only Compliance can lift a restriction."
-                  reasonLabel="Note (required)"
-                  minReason={5}
-                  onConfirm={(note) =>
-                    operations.restrictCustomer(c.id, "Operational Freeze", freezeReason, note)
-                  }
-                  success="Operational freeze placed"
-                  confirmLabel="Place freeze"
-                >
-                  <div className="space-y-1">
-                    <Label htmlFor="freeze-reason">Reason</Label>
-                    <SelectField
-                      id="freeze-reason"
-                      value={freezeReason}
-                      onChange={(e) => setFreezeReason(e.target.value)}
-                      className="h-9 w-full rounded-md border bg-card px-2"
-                    >
-                      {FREEZE_REASONS.map((r) => (
-                        <option key={r}>{r}</option>
-                      ))}
-                    </SelectField>
-                  </div>
-                </ActionDialog>
-              )}
-            {(((c.customerStatus === "Active" || c.customerStatus === "Setup In Progress") &&
-              canHold) ||
+            {c.customerStatus !== "Closed" && c.customerStatus !== "Restricted" && canRestrict && (
+              <ActionDialog
+                trigger={
+                  <Button size="sm" variant="outline">
+                    Place operational freeze
+                  </Button>
+                }
+                title="Place operational freeze"
+                description="Blocks outbound activity only: the customer can still log in and receive money, but cannot send, spend or withdraw. Cards stop working because spending is outbound; their own status does not change. Only Compliance can lift a restriction."
+                reasonLabel="Note (required)"
+                minReason={5}
+                onConfirm={(note) =>
+                  operations.restrictCustomer(c.id, "Operational Freeze", freezeReason, note)
+                }
+                success="Operational freeze placed"
+                confirmLabel="Place freeze"
+              >
+                <div className="space-y-1">
+                  <Label htmlFor="freeze-reason">Reason</Label>
+                  <SelectField
+                    id="freeze-reason"
+                    value={freezeReason}
+                    onChange={(e) => setFreezeReason(e.target.value)}
+                    className="h-9 w-full rounded-md border bg-card px-2"
+                  >
+                    {FREEZE_REASONS.map((r) => (
+                      <option key={r}>{r}</option>
+                    ))}
+                  </SelectField>
+                </div>
+              </ActionDialog>
+            )}
+            {((c.customerStatus !== "Closed" && c.customerStatus !== "Restricted" && canHold) ||
               (c.customerStatus === "Restricted" &&
                 c.restriction?.kind === "Operational Freeze" &&
                 canHold)) && (
@@ -271,29 +269,28 @@ function CustomerProfile() {
                 confirmLabel="Lift restriction"
               />
             )}
-            {c.customerStatus !== "Closed" && canLifecycle && (
-              <ActionDialog
-                trigger={
-                  <Button size="sm" variant="destructive">
-                    Close customer
-                  </Button>
-                }
-                title="Close customer"
-                description="This deactivates the customer's Renda account itself, at whatever stage they are in, not just their banking accounts. Any remaining balance is sent to the customer by Interac e-Transfer (savings goal funds are included through Sense Save), goals are closed, the Plus subscription is cancelled with no refund, and every card becomes inactive. Closure can be undone on appeal only within the reactivation window."
-                reasonLabel="Note (required)"
-                minReason={5}
-                onConfirm={(note) =>
-                  operations.closeCustomer(c.id, {
-                    reason: closureReason,
-                    note,
-                    payoutEmail: payoutEmail || c.email,
-                  })
-                }
-                success="Customer closed"
-                confirmLabel="Close customer"
-                destructive
-              >
-                <div className="grid gap-3 sm:grid-cols-2">
+            {c.customerStatus === "Restricted" &&
+              canLifecycle &&
+              !(
+                c.closureRequest?.status === "Pending" || c.closureRequest?.status === "In Progress"
+              ) && (
+                <ActionDialog
+                  trigger={
+                    <Button size="sm" variant="destructive">
+                      Request closure
+                    </Button>
+                  }
+                  title="Request account closure"
+                  description="Closure is a process, not an instant action. This documents why the account is being closed and forwards it to Closure Requests, where it is assigned, any balance is paid out by Interac (with a security answer if the customer has no autodeposit), and the closure is completed. The account itself is not closed yet, and it stays restricted until the closure completes or the request is cancelled."
+                  reasonLabel="Note (required)"
+                  minReason={5}
+                  onConfirm={(note) =>
+                    operations.createClosureRequest(c.id, { reason: closureReason, note })
+                  }
+                  success="Closure request sent to Closure Requests"
+                  confirmLabel="Send closure request"
+                  destructive
+                >
                   <div className="space-y-1">
                     <Label htmlFor="closure-reason">Reason</Label>
                     <SelectField
@@ -307,20 +304,14 @@ function CustomerProfile() {
                       ))}
                     </SelectField>
                   </div>
-                  <div className="space-y-1">
-                    <Label htmlFor="payout-email">Interac payout email</Label>
-                    <Input
-                      id="payout-email"
-                      value={payoutEmail || c.email}
-                      onChange={(e) => setPayoutEmail(e.target.value)}
-                    />
-                    <p className="text-[12px] text-muted-foreground">
-                      The Interac email the customer chose, or the one on their account. Used only
-                      if a balance remains.
-                    </p>
-                  </div>
-                </div>
-              </ActionDialog>
+                </ActionDialog>
+              )}
+            {c.customerStatus !== "Closed" && c.customerStatus !== "Restricted" && canLifecycle && (
+              <p className="w-full text-[12px] text-muted-foreground">
+                To close this account, first place an operational freeze or a compliance hold. Once
+                the account is restricted, you can request the closure and it is processed through
+                Closure Requests.
+              </p>
             )}
             {c.customerStatus === "Closed" &&
               c.closure &&
@@ -386,11 +377,14 @@ function CustomerProfile() {
             <div className="space-y-1">
               <p>
                 <strong>
-                  Closure requested from the app on {fmtDate(c.closureRequest.requestedAt)}.
+                  {c.closureRequest.initiatedBy === "Employee"
+                    ? `Closure requested by ${c.closureRequest.initiatedByEmployeeId ? L.empName(c.closureRequest.initiatedByEmployeeId) : "an employee"} on ${fmtDate(c.closureRequest.requestedAt)}.`
+                    : `Closure requested from the app on ${fmtDate(c.closureRequest.requestedAt)}.`}
                 </strong>{" "}
                 Reason: {c.closureRequest.reason}.
               </p>
               {c.closureRequest.feedback && <p>Feedback: “{c.closureRequest.feedback}”</p>}
+              {c.closureRequest.note && <p>Closure note: “{c.closureRequest.note}”</p>}
               <p>
                 Balances when requested: Smart Spend{" "}
                 {fmtMoney(c.closureRequest.balances.smartSpend)} · Sense Save{" "}

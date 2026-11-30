@@ -2,7 +2,6 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 import { useDB } from "@/services/store";
 import { Avatar, NoAccess, PageHeader, usePermission } from "@/components/common";
-import { Button } from "@/components/ui/button";
 import { DataTable, FilterSelect, SearchInput, type Column } from "@/components/tables/DataTable";
 import { StatusBadge } from "@/components/status/StatusBadge";
 import { fmtDate, fmtMoney, fullName, lookup } from "@/lib/format";
@@ -34,6 +33,7 @@ function ClosureRequests() {
   const allowed = usePermission("customers.view");
   const [q, setQ] = useState("");
   const [status, setStatus] = useState("all");
+  const [initiator, setInitiator] = useState("all");
   const L = lookup(db);
 
   const all = useMemo(
@@ -61,11 +61,15 @@ function ClosureRequests() {
     const t = q.trim().toLowerCase();
     return all.filter((c) => {
       if (status !== "all" && c.closureRequest!.status !== status) return false;
+      if (initiator !== "all") {
+        const by = c.closureRequest!.initiatedBy === "Employee" ? "Employee" : "Customer";
+        if (by !== initiator) return false;
+      }
       if (t && ![fullName(c), c.userId, c.email].some((v) => v.toLowerCase().includes(t)))
         return false;
       return true;
     });
-  }, [all, q, status]);
+  }, [all, q, status, initiator]);
 
   if (!allowed) return <NoAccess what="closure requests" />;
 
@@ -81,8 +85,8 @@ function ClosureRequests() {
       header: "Customer",
       className: "align-top",
       // Plain text, no profile link: selecting anywhere on the row opens
-      // the closure request itself. The profile is one explicit click
-      // away in the last column instead.
+      // the closure request itself, which carries its own Open full
+      // profile action.
       cell: (c) => (
         <span className="flex min-w-0 items-center gap-2">
           <Avatar name={fullName(c)} />
@@ -105,10 +109,29 @@ function ClosureRequests() {
     },
     {
       key: "reason",
-      header: "Reason for leaving",
+      header: "Reason",
       className: "align-top",
       cell: (c) => c.closureRequest!.reason,
       sort: (c) => c.closureRequest!.reason,
+    },
+    {
+      key: "initiatedBy",
+      header: "Initiated by",
+      className: "align-top",
+      cell: (c) =>
+        c.closureRequest!.initiatedBy === "Employee" ? (
+          <span>
+            Employee
+            {c.closureRequest!.initiatedByEmployeeId ? (
+              <span className="block truncate text-[12px] text-muted-foreground">
+                {L.empName(c.closureRequest!.initiatedByEmployeeId)}
+              </span>
+            ) : null}
+          </span>
+        ) : (
+          "Customer"
+        ),
+      sort: (c) => (c.closureRequest!.initiatedBy === "Employee" ? "Employee" : "Customer"),
     },
     {
       key: "total",
@@ -151,30 +174,16 @@ function ClosureRequests() {
         ),
       sort: (c) => (c.closureRequest!.assignedTo ? L.empName(c.closureRequest!.assignedTo) : ""),
     },
-    {
-      key: "profile",
-      header: "",
-      className: "align-top",
-      cell: (c) => (
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={(e) => {
-            e.stopPropagation();
-            navigate({ to: "/customers/$customerId", params: { customerId: c.id } });
-          }}
-        >
-          Open full profile
-        </Button>
-      ),
-    },
+    // No Open full profile button on the table (user, 2026-11-29):
+    // selecting the row opens the request, and the request page itself
+    // carries the Open full profile action.
   ];
 
   return (
     <>
       <PageHeader
         title="Closure Requests"
-        subtitle="Customers who asked to close their account from the app. Select a request to review it, assign it and process it in steps. Open full profile takes you to the customer record instead."
+        subtitle="Closures requested by customers from the app and by employees from a restricted account's profile. Select a request to review it, assign it and process it in steps."
       />
       <div className="mb-4 flex flex-wrap gap-2 text-[13px]">
         <span className="rounded-full bg-warning-soft px-3 py-1 font-medium text-warning">
@@ -198,7 +207,7 @@ function ClosureRequests() {
           navigate({ to: "/closure-requests/$customerId", params: { customerId: c.id } })
         }
         emptyTitle="No closure requests"
-        emptyDescription="When a customer asks to close their account from the app, their request appears here."
+        emptyDescription="When a customer asks to close their account from the app, or an employee requests a closure from a restricted account, the request appears here."
         toolbar={
           <>
             <SearchInput value={q} onChange={setQ} placeholder="Search name, user ID, email" />
@@ -207,6 +216,12 @@ function ClosureRequests() {
               value={status}
               onChange={setStatus}
               options={["Pending", "In Progress", "Processed", "Cancelled"]}
+            />
+            <FilterSelect
+              label="Initiated by"
+              value={initiator}
+              onChange={setInitiator}
+              options={["Customer", "Employee"]}
             />
           </>
         }

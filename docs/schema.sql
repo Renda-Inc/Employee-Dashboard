@@ -132,7 +132,7 @@ INSERT INTO public.roles (name, description, department, landing_page, permissio
 ('Customer Support', 'Handles customer enquiries, card help and membership changes.', 'Customer Support', '/support',
   ARRAY['customers.view','customers.edit','customers.restrict','accounts.view','transactions.view','transactions.investigate','cards.view','cards.lock','cards.replace','subscriptions.view','subscriptions.manage','support.view','support.manage','alfie.view','alfie.manage'], true),
 ('Compliance', 'Reviews identity verification and records compliance decisions.', 'Compliance', '/onboarding',
-  ARRAY['customers.view','customers.lifecycle','customers.restrict','customers.hold','kyc.view','kyc.decide','accounts.view','transactions.view','transactions.investigate','support.view','support.manage','audit.view','alfie.view','alfie.manage','alfie.sensitive'], true),
+  ARRAY['customers.view','customers.lifecycle','customers.hold','kyc.view','kyc.decide','accounts.view','transactions.view','transactions.investigate','support.view','support.manage','audit.view','alfie.view','alfie.manage','alfie.sensitive'], true),
 ('Banking Operations', 'Runs account issuance and banking operational actions.', 'Banking Operations', '/accounts',
   ARRAY['customers.view','customers.lifecycle','customers.restrict','kyc.view','accounts.view','accounts.manage','transactions.view','transactions.investigate','subscriptions.view','support.view','alfie.view','alfie.manage'], true),
 ('Card Operations', 'Manages cards, replacements and manufacturing batches.', 'Card Operations', '/cards',

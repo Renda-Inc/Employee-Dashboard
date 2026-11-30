@@ -46,7 +46,20 @@ export interface CustomerRestriction {
  * be processed again, so a payout cannot duplicate. */
 export interface ClosureRequest {
   requestedAt: string;
-  /** Exit reason the customer picked in the app. */
+  /** Who started this closure (user, 2026-11-29): the customer in the
+   * app, or an employee in the admin. Closure is a process with an
+   * initiator, never an instant action. Absent on requests seeded
+   * before this field existed; those are all customer-initiated. */
+  initiatedBy?: "Customer" | "Employee";
+  /** The employee who started an employee-initiated closure; null
+   * for customer-initiated requests. */
+  initiatedByEmployeeId?: string | null;
+  /** For an employee-initiated closure, the documenting note from the
+   * request form: why the account is being closed. Empty for
+   * customer-initiated requests, whose words are in `feedback`. */
+  note?: string;
+  /** Exit reason the customer picked in the app, or the closure
+   * reason the employee picked on the request form. */
   reason: string;
   /** Free-text feedback from the exit survey; may be empty. */
   feedback: string;
@@ -97,9 +110,11 @@ export interface CustomerClosure {
   closedAt: string;
   payoutEmail: string | null;
   payoutAmount: number;
-  /** Whether the closure was an admin action or the processing of a
-   * closure the customer requested in the app. */
-  source: "Admin" | "Customer app request";
+  /** How the closure started: the customer requested it in the app,
+   * or an employee requested it in the admin. Every closure completes
+   * by processing a closure request (user, 2026-11-29); "Admin" only
+   * survives on closure records written before that change. */
+  source: "Admin" | "Customer app request" | "Employee request";
   /** The lifecycle status a reactivation restores: the status the
    * customer held when they were closed (for a customer closed while
    * restricted, the status the restriction itself would have restored).
