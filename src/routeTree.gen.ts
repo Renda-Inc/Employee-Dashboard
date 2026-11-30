@@ -14,6 +14,7 @@ import { Route as AuthRouteImport } from './routes/auth'
 import { Route as SetPasswordRouteImport } from './routes/set-password'
 import { Route as AuthenticatedIndexRouteImport } from './routes/_authenticated/index'
 import { Route as AuthenticatedAlfieRouteImport } from './routes/_authenticated/alfie'
+import { Route as AuthenticatedAnalyticsRouteImport } from './routes/_authenticated/analytics'
 import { Route as AuthenticatedAuditRouteImport } from './routes/_authenticated/audit'
 import { Route as AuthenticatedCashbackRouteImport } from './routes/_authenticated/cashback'
 import { Route as AuthenticatedSavingsRouteImport } from './routes/_authenticated/savings'
@@ -62,6 +63,11 @@ const AuthenticatedIndexRoute = AuthenticatedIndexRouteImport.update({
 const AuthenticatedAlfieRoute = AuthenticatedAlfieRouteImport.update({
   id: '/alfie',
   path: '/alfie',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const AuthenticatedAnalyticsRoute = AuthenticatedAnalyticsRouteImport.update({
+  id: '/analytics',
+  path: '/analytics',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
 const AuthenticatedAuditRoute = AuthenticatedAuditRouteImport.update({
@@ -214,6 +220,7 @@ export interface FileRoutesByFullPath {
   '/auth': typeof AuthRoute
   '/set-password': typeof SetPasswordRoute
   '/alfie': typeof AuthenticatedAlfieRoute
+  '/analytics': typeof AuthenticatedAnalyticsRoute
   '/audit': typeof AuthenticatedAuditRoute
   '/cashback': typeof AuthenticatedCashbackRoute
   '/savings': typeof AuthenticatedSavingsRoute
@@ -244,6 +251,7 @@ export interface FileRoutesByTo {
   '/auth': typeof AuthRoute
   '/set-password': typeof SetPasswordRoute
   '/alfie': typeof AuthenticatedAlfieRoute
+  '/analytics': typeof AuthenticatedAnalyticsRoute
   '/audit': typeof AuthenticatedAuditRoute
   '/cashback': typeof AuthenticatedCashbackRoute
   '/savings': typeof AuthenticatedSavingsRoute
@@ -277,6 +285,7 @@ export interface FileRoutesById {
   '/auth': typeof AuthRoute
   '/set-password': typeof SetPasswordRoute
   '/_authenticated/alfie': typeof AuthenticatedAlfieRoute
+  '/_authenticated/analytics': typeof AuthenticatedAnalyticsRoute
   '/_authenticated/audit': typeof AuthenticatedAuditRoute
   '/_authenticated/cashback': typeof AuthenticatedCashbackRoute
   '/_authenticated/savings': typeof AuthenticatedSavingsRoute
@@ -311,6 +320,7 @@ export interface FileRouteTypes {
     | '/auth'
     | '/set-password'
     | '/alfie'
+    | '/analytics'
     | '/audit'
     | '/cashback'
     | '/savings'
@@ -341,6 +351,7 @@ export interface FileRouteTypes {
     | '/auth'
     | '/set-password'
     | '/alfie'
+    | '/analytics'
     | '/audit'
     | '/cashback'
     | '/savings'
@@ -373,6 +384,7 @@ export interface FileRouteTypes {
     | '/auth'
     | '/set-password'
     | '/_authenticated/alfie'
+    | '/_authenticated/analytics'
     | '/_authenticated/audit'
     | '/_authenticated/cashback'
     | '/_authenticated/savings'
@@ -442,6 +454,13 @@ declare module '@tanstack/react-router' {
       path: '/alfie'
       fullPath: '/alfie'
       preLoaderRoute: typeof AuthenticatedAlfieRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/analytics': {
+      id: '/_authenticated/analytics'
+      path: '/analytics'
+      fullPath: '/analytics'
+      preLoaderRoute: typeof AuthenticatedAnalyticsRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
     '/_authenticated/audit': {
@@ -624,6 +643,7 @@ declare module '@tanstack/react-router' {
 
 interface AuthenticatedRouteRouteChildren {
   AuthenticatedAlfieRoute: typeof AuthenticatedAlfieRoute
+  AuthenticatedAnalyticsRoute: typeof AuthenticatedAnalyticsRoute
   AuthenticatedAuditRoute: typeof AuthenticatedAuditRoute
   AuthenticatedCashbackRoute: typeof AuthenticatedCashbackRoute
   AuthenticatedSavingsRoute: typeof AuthenticatedSavingsRoute
@@ -654,6 +674,7 @@ interface AuthenticatedRouteRouteChildren {
 
 const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedAlfieRoute: AuthenticatedAlfieRoute,
+  AuthenticatedAnalyticsRoute: AuthenticatedAnalyticsRoute,
   AuthenticatedAuditRoute: AuthenticatedAuditRoute,
   AuthenticatedCashbackRoute: AuthenticatedCashbackRoute,
   AuthenticatedSavingsRoute: AuthenticatedSavingsRoute,

@@ -2,6 +2,7 @@ import type { Role } from "@/types/models";
 
 export type Permission =
   | "dashboard.company"
+  | "analytics.view"
   | "customers.view"
   | "customers.edit"
   | "customers.lifecycle"
@@ -32,6 +33,7 @@ export type Permission =
 
 const ALL: Permission[] = [
   "dashboard.company",
+  "analytics.view",
   "customers.view",
   "customers.edit",
   "customers.lifecycle",
@@ -105,8 +107,10 @@ export const ROLE_PERMISSIONS: Record<Role, Permission[]> = {
   "Banking Operations": [
     // Company-wide metrics stay with Admin and Banking Operations
     // (user, 2026-11-29): customer and subscriber totals are company
-    // information, not frontline work data.
+    // information, not frontline work data. The Analytics page
+    // (segmentation, spend and revenue) is the same audience.
     "dashboard.company",
+    "analytics.view",
     "customers.view",
     "customers.lifecycle",
     "customers.restrict",
@@ -149,6 +153,7 @@ export const ROLE_PERMISSIONS: Record<Role, Permission[]> = {
 
 export const PERMISSION_LABELS: Record<Permission, string> = {
   "dashboard.company": "View company-wide metrics (customer and subscriber totals)",
+  "analytics.view": "View customer analytics (segmentation, spend and revenue)",
   "customers.view": "View customer records",
   "customers.edit": "Edit permitted customer information",
   "customers.lifecycle": "Advance customer lifecycle",
@@ -180,7 +185,7 @@ export const PERMISSION_LABELS: Record<Permission, string> = {
 
 /** Permissions grouped by the area of Renda Admin they unlock. */
 export const PERMISSION_GROUPS: { area: string; permissions: Permission[] }[] = [
-  { area: "Overview", permissions: ["dashboard.company"] },
+  { area: "Overview", permissions: ["dashboard.company", "analytics.view"] },
   {
     area: "Customers",
     permissions: [
@@ -237,6 +242,7 @@ export const DEPARTMENTS = [
  * first screen after sign-in is an access-denied page. */
 export const LANDING_PAGE_PERMISSIONS: Record<string, Permission | null> = {
   "/": null,
+  "/analytics": "analytics.view",
   "/customers": "customers.view",
   "/onboarding": "kyc.view",
   "/accounts": "accounts.view",
@@ -254,6 +260,7 @@ export function landingPageAllowed(landingPage: string, permissions: readonly st
 
 export const LANDING_PAGES: { to: string; label: string }[] = [
   { to: "/", label: "Overview" },
+  { to: "/analytics", label: "Analytics" },
   { to: "/customers", label: "Customers" },
   { to: "/onboarding", label: "Onboarding & KYC" },
   { to: "/accounts", label: "Banking & Accounts" },

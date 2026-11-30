@@ -77,6 +77,43 @@ export interface DashboardSummary {
   recentActivity: ActivityEvent[];
 }
 
+/** Customer analytics for the Analytics page (user, 2026-11-29;
+ * analytics.view, Admin and Banking Operations only). The backend
+ * computes these aggregates server-side from the same sources the
+ * demo uses: monthly card spend from completed card purchases,
+ * segments from the customer record, plan fees from collected
+ * membership transactions. Interchange must come from processor
+ * settlement data in production; the demo estimates it at a stated
+ * rate and labels it, and the API should carry the estimate flag
+ * until settlement data lands. Periods are yyyy-mm strings; the
+ * anchor period is the latest month in the response. */
+export interface AnalyticsSummary {
+  anchorPeriod: string;
+  monthlySpend: { period: string; spend: number; transactions: number; customers: number }[];
+  segments: {
+    dimension: "plan" | "province" | "ageBand" | "incomeBand" | "city";
+    key: string;
+    customers: number;
+    spend: number;
+    avgSpend: number;
+    sharePct: number;
+    growthPct: number | null;
+  }[];
+  topMerchants: { merchant: string; spend: number; transactions: number; sharePct: number }[];
+  transactionMix: { type: string; count: number; volume: number; sharePct: number }[];
+  registrations: { period: string; count: number }[];
+  revenue: {
+    planFeesCollected: number;
+    mrr: number;
+    activePlus: number;
+    interchange: number;
+    interchangeEstimated: boolean;
+    interestPaid: number;
+    cashbackAccrued: number;
+    net: number;
+  };
+}
+
 export interface SearchResults {
   customers: Customer[];
   transactions: Transaction[];

@@ -5,6 +5,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import {
   LayoutDashboard,
+  ChartColumn,
   Users,
   UserX,
   ShieldCheck,
@@ -80,6 +81,7 @@ import { toast } from "sonner";
 type NavItem = { title: string; to: string; icon: typeof Users; perm?: Permission };
 const MAIN: NavItem[] = [
   { title: "Overview", to: "/", icon: LayoutDashboard },
+  { title: "Analytics", to: "/analytics", icon: ChartColumn, perm: "analytics.view" },
   { title: "Customers", to: "/customers", icon: Users, perm: "customers.view" },
   { title: "Closure Requests", to: "/closure-requests", icon: UserX, perm: "customers.view" },
   { title: "Onboarding & KYC", to: "/onboarding", icon: ShieldCheck, perm: "kyc.view" },
