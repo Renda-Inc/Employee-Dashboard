@@ -1,6 +1,7 @@
 import type { Role } from "@/types/models";
 
 export type Permission =
+  | "dashboard.company"
   | "customers.view"
   | "customers.edit"
   | "customers.lifecycle"
@@ -30,6 +31,7 @@ export type Permission =
   | "settings.manage";
 
 const ALL: Permission[] = [
+  "dashboard.company",
   "customers.view",
   "customers.edit",
   "customers.lifecycle",
@@ -101,6 +103,10 @@ export const ROLE_PERMISSIONS: Record<Role, Permission[]> = {
     "alfie.sensitive",
   ],
   "Banking Operations": [
+    // Company-wide metrics stay with Admin and Banking Operations
+    // (user, 2026-11-29): customer and subscriber totals are company
+    // information, not frontline work data.
+    "dashboard.company",
     "customers.view",
     "customers.lifecycle",
     "customers.restrict",
@@ -140,6 +146,7 @@ export const ROLE_PERMISSIONS: Record<Role, Permission[]> = {
 };
 
 export const PERMISSION_LABELS: Record<Permission, string> = {
+  "dashboard.company": "View company-wide metrics (customer and subscriber totals)",
   "customers.view": "View customer records",
   "customers.edit": "Edit permitted customer information",
   "customers.lifecycle": "Advance customer lifecycle",
@@ -171,6 +178,7 @@ export const PERMISSION_LABELS: Record<Permission, string> = {
 
 /** Permissions grouped by the area of Renda Admin they unlock. */
 export const PERMISSION_GROUPS: { area: string; permissions: Permission[] }[] = [
+  { area: "Overview", permissions: ["dashboard.company"] },
   {
     area: "Customers",
     permissions: [

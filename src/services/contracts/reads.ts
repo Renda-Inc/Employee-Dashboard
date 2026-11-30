@@ -55,7 +55,14 @@ export type AttentionItem = QueueItem;
 /** The Overview dashboard's aggregates, replacing the client-side
  * counts in `src/routes/_authenticated/index.tsx`. Each field group
  * is only included when the caller holds the matching view
- * permission (the client filters its tiles the same way today). */
+ * permission (the client filters its tiles the same way today).
+ * Exception (user, 2026-11-29): the company-wide totals inside
+ * `customers` (total, active, byLifecycleStage) and `subscriptions`
+ * (activePlus) are company information, gated on `dashboard.company`
+ * (Admin and Banking Operations), not on the area view permissions;
+ * the server omits them for everyone else. The workload counts
+ * (onboardingInProgress, kyc, support, cards) follow their area
+ * permissions as usual. */
 export interface DashboardSummary {
   customers?: {
     total: number;

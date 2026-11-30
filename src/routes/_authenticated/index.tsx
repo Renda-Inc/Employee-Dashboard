@@ -77,17 +77,21 @@ function Overview() {
     ).length;
     return [
       {
+        // Company-wide totals are company information (user,
+        // 2026-11-29): they take dashboard.company, held by Admin
+        // and Banking Operations, not the area view permissions that
+        // frontline roles hold for their own work.
         label: "Total customers",
         value: c.length,
         note: "All registered customer records",
-        perm: "customers.view" as Permission,
+        perm: "dashboard.company" as Permission,
         icon: Users,
       },
       {
         label: "Active customers",
         value: c.filter((x) => x.customerStatus === "Active").length,
         note: "Onboarding, issuance and setup complete",
-        perm: "customers.view" as Permission,
+        perm: "dashboard.company" as Permission,
         icon: UserCheck,
       },
       {
@@ -116,7 +120,7 @@ function Overview() {
         label: "Active Renda Plus",
         value: plus,
         note: `${db.subscriptions.filter((s) => s.cardSelectionRequired).length} awaiting card selection`,
-        perm: "subscriptions.view" as Permission,
+        perm: "dashboard.company" as Permission,
         icon: BadgeCheck,
       },
       {
@@ -310,7 +314,7 @@ function Overview() {
       </div>
 
       <div className="mt-6 grid gap-6 xl:grid-cols-2">
-        {can(me.role, "customers.view") && (
+        {can(me.role, "dashboard.company") && (
           <Panel title="Customers by lifecycle stage">
             <div className="h-60">
               <ResponsiveContainer>

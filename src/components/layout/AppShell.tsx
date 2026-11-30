@@ -248,19 +248,21 @@ function Sidebar({ collapsed, onToggle }: { collapsed: boolean; onToggle: () => 
   const { active } = useActiveNav();
   const [operationsOpen, setOperationsOpen] = useState(true);
   const [managementOpen, setManagementOpen] = useState(true);
+  // A destination the role cannot open is not shown at all (user,
+  // 2026-11-29): no dimmed, inactive placeholders in the sidebar. The
+  // nav is simply the set of pages this role works in.
+  const visible = (n: NavItem) => !n.perm || can(me.role, n.perm);
   const item = (n: NavItem) => {
-    const allowed = !n.perm || can(me.role, n.perm);
     const isActive = active(n.to);
     const cls = cn(
       "relative flex h-10 items-center gap-3 rounded-md px-3 text-[14px] transition-colors",
       isActive
         ? "bg-sidebar-accent font-medium text-sidebar-accent-foreground"
         : "text-sidebar-foreground hover:bg-sidebar-accent/70 hover:text-sidebar-accent-foreground",
-      !allowed && "cursor-not-allowed opacity-50",
       collapsed && "justify-center px-0",
     );
-    const inner = (
-      <>
+    return (
+      <Link key={n.to} to={n.to} title={n.title} className={cls}>
         {isActive && (
           <span
             className="absolute inset-y-1.5 left-0 w-[2px] rounded-full bg-primary"
@@ -269,25 +271,6 @@ function Sidebar({ collapsed, onToggle }: { collapsed: boolean; onToggle: () => 
         )}
         <n.icon className="size-[18px] shrink-0" strokeWidth={1.75} />
         {!collapsed && <span className="truncate">{n.title}</span>}
-      </>
-    );
-    // A destination the role cannot open is shown dimmed but is not a
-    // link: sending the employee to an Access restricted page is a
-    // dead end, not navigation.
-    if (!allowed)
-      return (
-        <span
-          key={n.to}
-          title={`${n.title} (not available for your role)`}
-          aria-disabled="true"
-          className={cls}
-        >
-          {inner}
-        </span>
-      );
-    return (
-      <Link key={n.to} to={n.to} title={n.title} className={cls}>
-        {inner}
       </Link>
     );
   };
@@ -332,7 +315,7 @@ function Sidebar({ collapsed, onToggle }: { collapsed: boolean; onToggle: () => 
             Operations <ChevronDown className={cn("size-3", !operationsOpen && "-rotate-90")} />
           </Button>
         )}
-        {(collapsed || operationsOpen) && MAIN.map(item)}
+        {(collapsed || operationsOpen) && MAIN.filter(visible).map(item)}
         <div className="my-3 border-t" />
         {!collapsed && (
           <Button
@@ -344,7 +327,7 @@ function Sidebar({ collapsed, onToggle }: { collapsed: boolean; onToggle: () => 
             Administration <ChevronDown className={cn("size-3", !managementOpen && "-rotate-90")} />
           </Button>
         )}
-        {(collapsed || managementOpen) && MGMT.map(item)}
+        {(collapsed || managementOpen) && MGMT.filter(visible).map(item)}
       </nav>
       {ROLE_SWITCHER && <RoleSwitcher collapsed={collapsed} />}
     </aside>
