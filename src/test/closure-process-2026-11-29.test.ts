@@ -1,9 +1,10 @@
-// Closure is a process (user, 2026-11-29): an account must be
-// Restricted before a closure can be requested; the profile form
-// only documents the closure and forwards it to Closure Requests
-// with the employee recorded as initiator; the closure completes
+// Closure is a process (user, 2026-11-29): the profile form only
+// documents the closure and forwards it to Closure Requests with
+// the employee recorded as initiator; the closure completes
 // through the stepped processing (assign, payout, complete) and
-// there is no direct close.
+// there is no direct close. The request can be started whether or
+// not the account is restricted: the close option is always there
+// and active.
 import { describe, expect, it } from "vitest";
 import { localOperations, syncDirectory } from "@/services/actions";
 import { getState } from "@/services/store";
@@ -16,18 +17,20 @@ const cust = (id: string) => getState().customers.find((c) => c.id === id)!;
 const tyler = () => getState().customers.find((c) => c.firstName === "Tyler")!;
 
 describe("closure process 2026-11-29", () => {
-  it("a closure cannot be requested until the account is restricted", async () => {
+  it("a closure can be requested on an account that is not restricted", async () => {
     asCompliance();
     const active = getState().customers.find(
       (c) => c.customerStatus === "Active" && !c.closureRequest,
     )!;
-    await expect(
-      localOperations.createClosureRequest(active.id, {
-        reason: "Suspected fraud",
-        note: "Trying to close an account that is not restricted.",
-      }),
-    ).rejects.toThrow(/restricted/);
-    expect(cust(active.id).closureRequest).toBeNull();
+    await localOperations.createClosureRequest(active.id, {
+      reason: "Inactivity",
+      note: "Dormant account; closure requested without a restriction.",
+    });
+    const after = cust(active.id);
+    expect(after.customerStatus).toBe("Active");
+    expect(after.closureRequest?.status).toBe("Pending");
+    expect(after.closureRequest?.initiatedBy).toBe("Employee");
+    expect(after.closureRequest?.initiatedByEmployeeId).toBe("emp_04");
   });
 
   it("the request form documents the closure and forwards it, closing nothing", async () => {
@@ -87,7 +90,9 @@ describe("closure process 2026-11-29", () => {
 
   it("processing without a request is refused: there is no direct close", async () => {
     asAdmin();
-    const active = getState().customers.find((c) => c.customerStatus === "Active")!;
+    const active = getState().customers.find(
+      (c) => c.customerStatus === "Active" && !c.closureRequest,
+    )!;
     await expect(localOperations.processClosureRequest(active.id)).rejects.toThrow(
       /no closure request/,
     );

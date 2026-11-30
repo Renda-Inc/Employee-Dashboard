@@ -110,8 +110,8 @@ export interface OperationsService {
   ): Promise<void>;
   liftRestriction(customerId: string, note: string): Promise<void>;
   /** Starts an employee-initiated closure (user, 2026-11-29). Closure
-   * is a process, never an instant action: the account must be
-   * Restricted first, and this only documents the closure (reason and
+   * is a process, never an instant action: the action is available
+   * whether or not the account is restricted, and this only documents the closure (reason and
    * note, with the employee recorded as initiator) and forwards it to
    * Closure Requests as a Pending request. There is deliberately no
    * direct close endpoint: a closure completes only by processing a

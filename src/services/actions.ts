@@ -323,12 +323,12 @@ function restrictCustomer(customerId: string, kind: RestrictionKind, reason: str
     c.restriction?.kind === "Operational Freeze" &&
     kind === "Compliance Hold";
   // A customer can be restricted at any stage before closure (the
-  // stage guard widened, user, 2026-11-29): restriction is the gate
-  // into the closure process, so records that have not reached
-  // issuance (failed KYC, abandoned onboarding) still need to be
-  // freezable, or they could never be closed at all. For those stages
-  // the restriction is procedural: there is nothing outbound to block
-  // yet, and lifting restores the stage they were in.
+  // stage guard widened, user, 2026-11-29): a fraud concern or a
+  // compliance review does not wait for issuance, so records that
+  // have not reached it (failed KYC, abandoned onboarding) are
+  // freezable too. For those stages the restriction is procedural:
+  // there is nothing outbound to block yet, and lifting restores
+  // the stage they were in.
   if (c.customerStatus === "Closed") throw new RuleError("This customer is already closed.");
   if (c.customerStatus === "Restricted" && !escalating)
     throw new RuleError(
@@ -501,13 +501,15 @@ function sendInteracPayout(
 
 /** Starts an employee-initiated closure (product rule, user,
  * 2026-11-29, superseding the direct admin close): closure is a
- * process, never an instant action. The account must be Restricted
- * first (a freeze or a hold; that is also why restriction is now
- * available at every stage), and this action only documents the
- * closure and forwards it to Closure Requests as a Pending request
- * with the employee recorded as the initiator. Nothing is paid out
- * and nothing closes here: processing (assign, payout with its
- * security answer, complete) happens on the request, in steps. */
+ * process, never an instant action. The Request closure action is
+ * always available on the profile, whether or not the account is
+ * restricted (user, 2026-11-29: the button is always there and
+ * active; a freeze or hold is not a precondition), and this action
+ * only documents the closure and forwards it to Closure Requests
+ * as a Pending request with the employee recorded as the initiator.
+ * Nothing is paid out and nothing closes here: processing (assign,
+ * payout with its security answer, complete) happens on the
+ * request, in steps. */
 function createClosureRequest(customerId: string, input: { reason: string; note: string }) {
   const c = getCustomer(customerId);
   authorize(
@@ -519,10 +521,6 @@ function createClosureRequest(customerId: string, input: { reason: string; note:
     name(c),
   );
   if (c.customerStatus === "Closed") throw new RuleError("This customer is already closed.");
-  if (c.customerStatus !== "Restricted")
-    throw new RuleError(
-      "An account has to be restricted before it can be closed. Place an operational freeze or a compliance hold first, then request the closure.",
-    );
   if (c.closureRequest?.status === "Pending" || c.closureRequest?.status === "In Progress")
     throw new RuleError(
       "This customer already has an open closure request. Process that one instead.",

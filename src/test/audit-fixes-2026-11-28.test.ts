@@ -16,18 +16,9 @@ const asAdmin = () => syncDirectory("emp_01", EMPLOYEES);
 const cust = (id: string) => getState().customers.find((c) => c.id === id)!;
 
 // Closures complete through the request process (user, 2026-11-29):
-// restrict the account, request the closure, assign it, send the
-// payout if a balance is payable, then process it.
+// request the closure, assign it, send the payout if a balance is
+// payable, then process it.
 const closeViaRequest = async (customerId: string, note: string) => {
-  const start = cust(customerId);
-  if (start.customerStatus !== "Restricted" && start.customerStatus !== "Closed") {
-    await localOperations.restrictCustomer(
-      customerId,
-      "Operational Freeze",
-      "Customer request",
-      note,
-    );
-  }
   const open =
     cust(customerId).closureRequest?.status === "Pending" ||
     cust(customerId).closureRequest?.status === "In Progress";

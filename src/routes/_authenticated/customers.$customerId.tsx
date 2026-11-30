@@ -269,7 +269,7 @@ function CustomerProfile() {
                 confirmLabel="Lift restriction"
               />
             )}
-            {c.customerStatus === "Restricted" &&
+            {c.customerStatus !== "Closed" &&
               canLifecycle &&
               !(
                 c.closureRequest?.status === "Pending" || c.closureRequest?.status === "In Progress"
@@ -281,7 +281,7 @@ function CustomerProfile() {
                     </Button>
                   }
                   title="Request account closure"
-                  description="Closure is a process, not an instant action. This documents why the account is being closed and forwards it to Closure Requests, where it is assigned, any balance is paid out by Interac (with a security answer if the customer has no autodeposit), and the closure is completed. The account itself is not closed yet, and it stays restricted until the closure completes or the request is cancelled."
+                  description="Closure is a process, not an instant action. This documents why the account is being closed and forwards it to Closure Requests, where it is assigned, any balance is paid out by Interac (with a security answer if the customer has no autodeposit), and the closure is completed. The account itself is not closed yet; it closes only when the request is completed, and the request can be cancelled instead."
                   reasonLabel="Note (required)"
                   minReason={5}
                   onConfirm={(note) =>
@@ -306,13 +306,7 @@ function CustomerProfile() {
                   </div>
                 </ActionDialog>
               )}
-            {c.customerStatus !== "Closed" && c.customerStatus !== "Restricted" && canLifecycle && (
-              <p className="w-full text-[12px] text-muted-foreground">
-                To close this account, first place an operational freeze or a compliance hold. Once
-                the account is restricted, you can request the closure and it is processed through
-                Closure Requests.
-              </p>
-            )}
+
             {c.customerStatus === "Closed" &&
               c.closure &&
               canHold &&
