@@ -1,3 +1,4 @@
+import { RendaLogo } from "@/components/Logo";
 import { SelectField } from "@/components/ui/select-field";
 import { Button } from "@/components/ui/button";
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
@@ -290,8 +291,8 @@ function Sidebar({ collapsed, onToggle }: { collapsed: boolean; onToggle: () => 
         )}
       >
         {!collapsed && (
-          <Link to="/" className="flex items-center gap-2.5">
-            <span className="text-[18px] font-semibold">Renda</span>
+          <Link to="/" className="flex items-center gap-2.5" aria-label="Renda Admin home">
+            <RendaLogo className="h-9" />
           </Link>
         )}
         <Button

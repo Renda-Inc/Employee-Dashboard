@@ -1,10 +1,13 @@
 import type { ReactNode } from "react";
+import { RendaLogo } from "@/components/Logo";
 import { cn } from "@/lib/utils";
 
 export function BrandMark({ className }: { className?: string }) {
+  // The sign-in frame is always bright, so it always carries the
+  // orange logo (user, 2026-11-29).
   return (
-    <span className={cn("flex items-center gap-2.5", className)}>
-      <span className="text-[18px] font-semibold text-foreground">Renda</span>
+    <span className={cn("flex items-center justify-center", className)}>
+      <RendaLogo tone="orange" className="h-11" />
     </span>
   );
 }
