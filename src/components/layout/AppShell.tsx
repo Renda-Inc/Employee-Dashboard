@@ -289,10 +289,7 @@ function Sidebar({ collapsed, onToggle }: { collapsed: boolean; onToggle: () => 
       >
         {!collapsed && (
           <Link to="/" className="flex items-center gap-2.5">
-            <span className="flex size-8 items-center justify-center rounded-md bg-ink text-lg font-semibold text-ink-foreground">
-              r<span className="text-brand">.</span>
-            </span>
-            <span className="text-[18px] font-semibold">Renda Admin</span>
+            <span className="text-[18px] font-semibold">Renda</span>
           </Link>
         )}
         <Button

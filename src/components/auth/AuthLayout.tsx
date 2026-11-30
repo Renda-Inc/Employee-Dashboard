@@ -4,10 +4,7 @@ import { cn } from "@/lib/utils";
 export function BrandMark({ className }: { className?: string }) {
   return (
     <span className={cn("flex items-center gap-2.5", className)}>
-      <span className="flex size-9 items-center justify-center rounded-lg bg-ink text-[19px] font-semibold text-ink-foreground">
-        r<span className="text-brand">.</span>
-      </span>
-      <span className="text-[18px] font-semibold text-foreground">Renda Admin</span>
+      <span className="text-[18px] font-semibold text-foreground">Renda</span>
     </span>
   );
 }
