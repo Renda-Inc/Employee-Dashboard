@@ -48,16 +48,23 @@ describe("restriction and closure policy", () => {
     expect(reactivationAvailable(null, NOW)).toBe(false);
   });
 
-  it("keeps freeze and hold reasons separate, by kind", () => {
-    // The split the backend engineer was given (2026-11-24): freezes
-    // are operational, holds are AML and sanctions only.
-    expect(FREEZE_REASONS).toContain("Suspected fraud");
-    expect(FREEZE_REASONS).toContain("Lost or stolen device");
-    expect(FREEZE_REASONS).toContain("Customer request");
-    expect(FREEZE_REASONS).not.toContain("AML review");
-    expect(FREEZE_REASONS).not.toContain("Sanctions");
-    expect(HOLD_REASONS).toEqual(["AML review", "Sanctions"]);
-    expect(RESTRICTION_REASONS).toEqual([...FREEZE_REASONS, ...HOLD_REASONS]);
+  it("uses one shared reason list for freezes and holds", () => {
+    // Settled with the backend 2026-11-30: the user's original list
+    // serves both kinds, with Other added. Ownership still differs
+    // by kind (Support/Banking Ops freeze, Compliance holds); only
+    // the reason list is shared.
+    expect(FREEZE_REASONS).toEqual(RESTRICTION_REASONS);
+    expect(HOLD_REASONS).toEqual(RESTRICTION_REASONS);
+    for (const r of [
+      "Suspected fraud",
+      "Customer request",
+      "Lost or stolen device",
+      "AML review",
+      "Sanctions",
+      "Abuse",
+      "Other",
+    ])
+      expect(RESTRICTION_REASONS).toContain(r);
   });
 });
 

@@ -86,20 +86,28 @@ export function addMonths(iso: string, months: number): string {
  * only; inbound payments and login still work, and cards stop working
  * because spending is outbound, not because the card itself is blocked.
  * Only Compliance can lift a restriction from the admin. */
-/** Reasons for an operational freeze (Support or Banking Operations). */
-export const FREEZE_REASONS = [
+/** Restriction reasons: ONE shared list for freezes and holds
+ * (user decision, 2026-11-30, settling the split with the backend:
+ * the list the user originally gave is used for both kinds, with
+ * "Other" added; the mandatory note carries the explanation when
+ * "Other" is picked). What still differs by kind is WHO places it:
+ * freezes are Support and Banking Operations, holds are Compliance,
+ * and the buttons follow the permissions so there is no confusion. */
+export const RESTRICTION_REASONS = [
   "Suspected fraud",
   "Customer request",
   "Lost or stolen device",
+  "AML review",
+  "Sanctions",
   "Abuse",
+  "Other",
 ] as const;
 
-/** Reasons for a compliance hold (Compliance only). */
-export const HOLD_REASONS = ["AML review", "Sanctions"] as const;
+/** Reasons for an operational freeze (Support or Banking Operations). */
+export const FREEZE_REASONS = RESTRICTION_REASONS;
 
-/** Every restriction reason, for reference and tests. The kind-specific
- * lists above are what the dialogs offer and the service enforces. */
-export const RESTRICTION_REASONS = [...FREEZE_REASONS, ...HOLD_REASONS] as const;
+/** Reasons for a compliance hold (Compliance only). */
+export const HOLD_REASONS = RESTRICTION_REASONS;
 
 export const CLOSURE_REASONS = [
   "Customer request",
