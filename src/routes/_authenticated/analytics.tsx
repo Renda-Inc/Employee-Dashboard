@@ -1,9 +1,28 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
-import { Bar, BarChart, CartesianGrid, Cell, Pie, PieChart, XAxis, YAxis } from "recharts";
-import { TrendingDown, TrendingUp } from "lucide-react";
+import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  Cell,
+  Line,
+  LineChart,
+  Pie,
+  PieChart,
+  XAxis,
+  YAxis,
+} from "recharts";
+import {
+  ChevronLeft,
+  ChevronRight,
+  Download,
+  FileText,
+  TrendingDown,
+  TrendingUp,
+} from "lucide-react";
 import { NoAccess, PageHeader, usePermission } from "@/components/common";
 import { useDB } from "@/services/store";
+import { Button } from "@/components/ui/button";
 import {
   ChartContainer,
   ChartTooltip,
@@ -11,7 +30,13 @@ import {
   type ChartConfig,
 } from "@/components/ui/chart";
 import { fmtMoney } from "@/lib/format";
-import { computeAnalytics, INTERCHANGE_RATE_PCT, type SegmentRow } from "@/services/analytics";
+import {
+  analyticsCsv,
+  analyticsReportHtml,
+  computeAnalytics,
+  INTERCHANGE_RATE_PCT,
+  type SegmentRow,
+} from "@/services/analytics";
 
 export const Route = createFileRoute("/_authenticated/analytics")({
   head: () => ({
@@ -44,6 +69,66 @@ const growthConfig = {
 const mixConfig = {
   volume: { label: "Volume" },
 } satisfies ChartConfig;
+const totalConfig = {
+  total: { label: "Total customers", color: "var(--chart-3)" },
+} satisfies ChartConfig;
+const txnConfig = {
+  transactions: { label: "Transactions", color: "var(--chart-4)" },
+} satisfies ChartConfig;
+const alfieConfig = {
+  events: { label: "Alfie events", color: "var(--chart-5)" },
+  resolved: { label: "Resolved", color: "var(--chart-2)" },
+} satisfies ChartConfig;
+
+const PAGE_SIZE = 10;
+
+function Pager({
+  page,
+  pages,
+  onChange,
+}: {
+  page: number;
+  pages: number;
+  onChange: (p: number) => void;
+}) {
+  if (pages <= 1) return null;
+  return (
+    <div className="mt-3 flex items-center justify-end gap-2">
+      <span className="text-[12px] text-muted-foreground">
+        Page {page + 1} of {pages}
+      </span>
+      <Button
+        variant="outline"
+        size="icon"
+        className="size-7"
+        disabled={page === 0}
+        onClick={() => onChange(page - 1)}
+        aria-label="Previous page"
+      >
+        <ChevronLeft className="size-4" />
+      </Button>
+      <Button
+        variant="outline"
+        size="icon"
+        className="size-7"
+        disabled={page >= pages - 1}
+        onClick={() => onChange(page + 1)}
+        aria-label="Next page"
+      >
+        <ChevronRight className="size-4" />
+      </Button>
+    </div>
+  );
+}
+
+function download(filename: string, content: string, mime: string) {
+  const url = URL.createObjectURL(new Blob([content], { type: mime }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  link.click();
+  URL.revokeObjectURL(url);
+}
 
 function Delta({ pct, invert = false }: { pct: number | null; invert?: boolean }) {
   if (pct === null)
@@ -131,7 +216,17 @@ function Analytics() {
   const db = useDB();
   const allowed = usePermission("analytics.view");
   const a = useMemo(() => computeAnalytics(db), [db]);
+  const [cityPage, setCityPage] = useState(0);
+  const [merchantPage, setMerchantPage] = useState(0);
   if (!allowed) return <NoAccess what="analytics" />;
+
+  const cityPages = Math.max(1, Math.ceil(a.topCities.length / PAGE_SIZE));
+  const merchantPages = Math.max(1, Math.ceil(a.topMerchants.length / PAGE_SIZE));
+  const citiesShown = a.topCities.slice(cityPage * PAGE_SIZE, (cityPage + 1) * PAGE_SIZE);
+  const merchantsShown = a.topMerchants.slice(
+    merchantPage * PAGE_SIZE,
+    (merchantPage + 1) * PAGE_SIZE,
+  );
 
   const revenueRows = [
     { label: "Plan fees collected", value: a.revenue.planFeesCollected, cost: false },
@@ -150,9 +245,32 @@ function Analytics() {
       <PageHeader
         title="Analytics"
         subtitle={`Customer insight, segmentation, spend and revenue for ${a.anchorLabel}. Spend history is the card spend ledger; interchange is estimated until processor settlement data replaces it.`}
+        actions={
+          <>
+            <Button
+              variant="outline"
+              onClick={() =>
+                download(`renda-analytics-${a.anchorPeriod}.csv`, analyticsCsv(a), "text/csv")
+              }
+            >
+              <Download className="size-4" /> Download CSV
+            </Button>
+            <Button
+              onClick={() =>
+                download(
+                  `renda-analytics-${a.anchorPeriod}.html`,
+                  analyticsReportHtml(a, new Date().toLocaleDateString("en-CA")),
+                  "text/html",
+                )
+              }
+            >
+              <FileText className="size-4" /> Generate report
+            </Button>
+          </>
+        }
       />
 
-      <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+      <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
         <Kpi label={`Card spend, ${a.anchorLabel}`} value={fmtMoney(a.spendNow)}>
           <Delta pct={a.spendDeltaPct} />
         </Kpi>
@@ -161,15 +279,23 @@ function Analytics() {
             {a.newCustomersThisMonth} new in {a.anchorLabel} ({a.newCustomersLastMonth} last month)
           </span>
         </Kpi>
-        <Kpi
-          label="Avg monthly spend per customer"
-          value={fmtMoney(a.activeCustomers ? a.spendNow / a.activeCustomers : 0)}
-        >
+        <Kpi label="Avg monthly spend per customer" value={fmtMoney(a.avgSpendPerActiveCustomer)}>
           <span className="text-[12px] text-muted-foreground">across active customers</span>
+        </Kpi>
+        <Kpi label="Customer balances held" value={fmtMoney(a.balancesHeld)}>
+          <span className="text-[12px] text-muted-foreground">
+            across live Smart Spend and Sense Save accounts
+          </span>
         </Kpi>
         <Kpi label="Revenue, net (modeled)" value={fmtMoney(a.revenue.netModeled)}>
           <span className="text-[12px] text-muted-foreground">
             MRR {fmtMoney(a.revenue.mrr)} from {a.revenue.activePlus} Plus members
+          </span>
+        </Kpi>
+        <Kpi label="Alfie events" value={String(a.alfie.total)}>
+          <span className="text-[12px] text-muted-foreground">
+            {a.alfie.resolvedRatePct}% resolved · {a.alfie.customersTouched} customers touched ·{" "}
+            {a.alfie.open} open
           </span>
         </Kpi>
       </div>
@@ -222,6 +348,89 @@ function Analytics() {
         </div>
       </div>
 
+      <SectionTitle note="direction of travel across the months on record">Trends</SectionTitle>
+      <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+        <div className="panel px-5 py-4">
+          <div className="mb-2 text-[13px] font-medium">Card spend</div>
+          <ChartContainer config={spendConfig} className="h-[150px] w-full">
+            <LineChart data={a.monthlySpend}>
+              <CartesianGrid vertical={false} />
+              <XAxis dataKey="label" tickLine={false} axisLine={false} tickMargin={8} />
+              <YAxis hide />
+              <ChartTooltip content={<ChartTooltipContent />} />
+              <Line
+                type="monotone"
+                dataKey="spend"
+                stroke="var(--color-spend)"
+                strokeWidth={2}
+                dot={false}
+              />
+            </LineChart>
+          </ChartContainer>
+        </div>
+        <div className="panel px-5 py-4">
+          <div className="mb-2 text-[13px] font-medium">Total customers</div>
+          <ChartContainer config={totalConfig} className="h-[150px] w-full">
+            <LineChart data={a.cumulativeCustomers}>
+              <CartesianGrid vertical={false} />
+              <XAxis dataKey="label" tickLine={false} axisLine={false} tickMargin={8} />
+              <YAxis hide domain={["dataMin - 2", "dataMax + 2"]} />
+              <ChartTooltip content={<ChartTooltipContent />} />
+              <Line
+                type="monotone"
+                dataKey="total"
+                stroke="var(--color-total)"
+                strokeWidth={2}
+                dot={false}
+              />
+            </LineChart>
+          </ChartContainer>
+        </div>
+        <div className="panel px-5 py-4">
+          <div className="mb-2 text-[13px] font-medium">Card transactions per month</div>
+          <ChartContainer config={txnConfig} className="h-[150px] w-full">
+            <LineChart data={a.monthlySpend}>
+              <CartesianGrid vertical={false} />
+              <XAxis dataKey="label" tickLine={false} axisLine={false} tickMargin={8} />
+              <YAxis hide />
+              <ChartTooltip content={<ChartTooltipContent />} />
+              <Line
+                type="monotone"
+                dataKey="transactions"
+                stroke="var(--color-transactions)"
+                strokeWidth={2}
+                dot={false}
+              />
+            </LineChart>
+          </ChartContainer>
+        </div>
+        <div className="panel px-5 py-4">
+          <div className="mb-2 text-[13px] font-medium">Alfie events and resolutions</div>
+          <ChartContainer config={alfieConfig} className="h-[150px] w-full">
+            <LineChart data={a.alfie.byMonth}>
+              <CartesianGrid vertical={false} />
+              <XAxis dataKey="label" tickLine={false} axisLine={false} tickMargin={8} />
+              <YAxis hide />
+              <ChartTooltip content={<ChartTooltipContent />} />
+              <Line
+                type="monotone"
+                dataKey="events"
+                stroke="var(--color-events)"
+                strokeWidth={2}
+                dot={false}
+              />
+              <Line
+                type="monotone"
+                dataKey="resolved"
+                stroke="var(--color-resolved)"
+                strokeWidth={2}
+                dot={false}
+              />
+            </LineChart>
+          </ChartContainer>
+        </div>
+      </div>
+
       <SectionTitle note={`segments for ${a.anchorLabel}, growth vs the month before`}>
         Customer segmentation
       </SectionTitle>
@@ -264,7 +473,8 @@ function Analytics() {
         <div>
           <SectionTitle>Top cities</SectionTitle>
           <div className="panel px-5 py-4">
-            <SegmentTable rows={a.topCities} firstCol="City" />
+            <SegmentTable rows={citiesShown} firstCol="City" />
+            <Pager page={cityPage} pages={cityPages} onChange={setCityPage} />
           </div>
         </div>
         <div>
@@ -281,7 +491,7 @@ function Analytics() {
                   </tr>
                 </thead>
                 <tbody>
-                  {a.topMerchants.map((m) => (
+                  {merchantsShown.map((m) => (
                     <tr key={m.merchant} className="border-b last:border-0">
                       <td className="py-2 pr-3 font-medium">{m.merchant}</td>
                       <td className="py-2 pr-3 text-right tabular">{fmtMoney(m.spend)}</td>
@@ -289,6 +499,92 @@ function Analytics() {
                       <td className="py-2 text-right tabular">{m.sharePct}%</td>
                     </tr>
                   ))}
+                </tbody>
+              </table>
+            </div>
+            <Pager page={merchantPage} pages={merchantPages} onChange={setMerchantPage} />
+          </div>
+        </div>
+      </div>
+
+      <div className="grid gap-3 xl:grid-cols-2">
+        <div>
+          <SectionTitle note="what Alfie worked on, and how much of it landed">
+            Alfie engagement
+          </SectionTitle>
+          <div className="panel px-5 py-4">
+            <div className="mb-3 flex flex-wrap gap-x-8 gap-y-2 text-[13px]">
+              <span>
+                <span className="font-semibold tabular">{a.alfie.total}</span> events
+              </span>
+              <span>
+                <span className="font-semibold tabular">{a.alfie.resolvedRatePct}%</span> resolved
+              </span>
+              <span>
+                <span className="font-semibold tabular">{a.alfie.open}</span> open
+              </span>
+              <span>
+                <span className="font-semibold tabular">{a.alfie.customersTouched}</span> customers
+                touched
+              </span>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-[13px]">
+                <thead>
+                  <tr className="border-b text-left text-muted-foreground">
+                    <th className="py-2 pr-3 font-medium">Workflow</th>
+                    <th className="py-2 text-right font-medium">Events</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {a.alfie.byWorkflow.map((w) => (
+                    <tr key={w.workflow} className="border-b last:border-0">
+                      <td className="py-2 pr-3 font-medium">{w.workflow}</td>
+                      <td className="py-2 text-right tabular">{w.count}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+        <div>
+          <SectionTitle note="who left, and the reasons on their completed closures">
+            Retention
+          </SectionTitle>
+          <div className="panel px-5 py-4">
+            <div className="mb-3 flex flex-wrap gap-x-8 gap-y-2 text-[13px]">
+              <span>
+                <span className="font-semibold tabular">{a.retention.closedTotal}</span> customers
+                closed
+              </span>
+              <span>
+                <span className="font-semibold tabular">{a.retention.openRequests}</span> closure
+                requests open
+              </span>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-[13px]">
+                <thead>
+                  <tr className="border-b text-left text-muted-foreground">
+                    <th className="py-2 pr-3 font-medium">Closure reason</th>
+                    <th className="py-2 text-right font-medium">Requests</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {a.retention.reasons.map((r) => (
+                    <tr key={r.reason} className="border-b last:border-0">
+                      <td className="py-2 pr-3 font-medium">{r.reason}</td>
+                      <td className="py-2 text-right tabular">{r.count}</td>
+                    </tr>
+                  ))}
+                  {a.retention.reasons.length === 0 && (
+                    <tr>
+                      <td className="py-2 text-muted-foreground" colSpan={2}>
+                        No closure requests on record.
+                      </td>
+                    </tr>
+                  )}
                 </tbody>
               </table>
             </div>

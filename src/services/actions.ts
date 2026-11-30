@@ -1518,7 +1518,7 @@ function requestTransferReturn(transferId: string, note: string) {
     transferId,
     tr.transactionReference,
   );
-  if (tr.transferType !== "P2P")
+  if (tr.transferType !== "RenPay")
     throw new RuleError("Return request notices apply to RenPay transfers only.");
   if (tr.status !== "Completed")
     throw new RuleError("Only a completed RenPay transfer can have a return requested.");

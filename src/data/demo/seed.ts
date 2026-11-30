@@ -31,7 +31,7 @@ export const DEMO_NOW = new Date("2026-10-28T16:00:00Z").getTime();
  * data changes shape or content in a way saved browser data must not
  * keep: stored datasets with any other version are discarded and
  * reseeded on load. */
-export const DATASET_VERSION = 16;
+export const DATASET_VERSION = 17;
 const H = 3600_000;
 const D = 24 * H;
 const iso = (ms: number) => new Date(ms).toISOString();
@@ -1433,20 +1433,20 @@ export function buildSeed(): DB {
     const amount = money(10, 420);
     const ts = ago(Math.floor(rnd() * 18), Math.floor(rnd() * 20));
     const tr = addTransfer({
-      transferType: "P2P",
+      transferType: "RenPay",
       senderCustomerId: a.id,
       recipientCustomerId: b.id,
       amount,
       status,
       createdAt: ts,
-      providerReference: `P2P-${digits(8)}`,
+      providerReference: `RP-${digits(8)}`,
     });
     addTxn({
       ref: tr.transactionReference,
       transferId: tr.id,
       customerId: a.id,
       accountId: `acc_${a.id.slice(4)}_ss`,
-      transactionType: "P2P Sent",
+      transactionType: "RenPay Sent",
       description: `To ${b.firstName} ${b.lastName}`,
       direction: "debit",
       amount,
@@ -1462,7 +1462,7 @@ export function buildSeed(): DB {
         transferId: tr.id,
         customerId: b.id,
         accountId: `acc_${b.id.slice(4)}_ss`,
-        transactionType: "P2P Received",
+        transactionType: "RenPay Received",
         description: `From ${a.firstName} ${a.lastName}`,
         direction: "credit",
         amount,

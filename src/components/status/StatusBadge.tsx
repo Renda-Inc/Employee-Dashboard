@@ -58,7 +58,6 @@ const TONE: Record<string, Tone> = {
   Denied: "danger",
   Outage: "danger",
   Error: "danger",
-  Reversed: "neutral",
   Closed: "neutral",
   Canceled: "neutral",
   Replaced: "neutral",

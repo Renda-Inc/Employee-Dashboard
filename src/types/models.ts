@@ -182,12 +182,12 @@ export interface Account {
   lastActivity: string | null;
 }
 
-export type TxnStatus = "Pending" | "Completed" | "Failed" | "Reversed" | "Canceled";
+export type TxnStatus = "Pending" | "Completed" | "Failed" | "Canceled";
 export type PaymentRail = "Mastercard" | "Internal Ledger" | "Interac" | "Renda Billing";
 export type TxnType =
   | "Card Purchase"
-  | "P2P Sent"
-  | "P2P Received"
+  | "RenPay Sent"
+  | "RenPay Received"
   | "Interac Sent"
   | "Interac Received"
   | "Account Transfer"
@@ -222,7 +222,7 @@ export interface Transaction {
   notes: Note[];
 }
 
-export type TransferType = "P2P" | "Interac" | "Account-to-Account";
+export type TransferType = "RenPay" | "Interac" | "Account-to-Account";
 
 /** Cashback (post-launch feature, user 2026-11-28): cashback accrues on
  * eligible transactions during the month (Accruing), the month closes

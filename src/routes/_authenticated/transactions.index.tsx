@@ -82,8 +82,8 @@ function Transactions() {
               onChange={setType}
               options={[
                 "Card Purchase",
-                "P2P Sent",
-                "P2P Received",
+                "RenPay Sent",
+                "RenPay Received",
                 "Interac Sent",
                 "Interac Received",
                 "Account Transfer",
@@ -91,7 +91,6 @@ function Transactions() {
                 "Interest",
                 "Cashback Payout",
               ]}
-              labels={{ "P2P Sent": "RenPay Sent", "P2P Received": "RenPay Received" }}
             />
             <FilterSelect
               label="Status"

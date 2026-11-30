@@ -168,7 +168,7 @@ function TxnDetail() {
           </Panel>
           {transfer && (
             <Panel title="Transfer actions">
-              {transfer.transferType === "P2P" && transfer.status === "Completed" && (
+              {transfer.transferType === "RenPay" && transfer.status === "Completed" && (
                 <>
                   <p className="text-[13px] text-muted-foreground">
                     RenPay payments are instant and cannot be cancelled, reversed or returned by an

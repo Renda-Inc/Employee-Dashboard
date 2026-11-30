@@ -49,10 +49,11 @@ export function relTime(s: string) {
 export const fullName = (c: Pick<Customer, "firstName" | "lastName">) =>
   `${c.firstName} ${c.lastName}`;
 
-// Employee-facing label for internal P2P transfers, branded as RenPay.
-export const txTypeLabel = (t: string) =>
-  t === "P2P Sent" ? "RenPay Sent" : t === "P2P Received" ? "RenPay Received" : t;
-export const transferTypeLabel = (t: string) => (t === "P2P" ? "RenPay" : t);
+// RenPay is the product name for person-to-person transfers, in the
+// data as well as on screen (renamed from the internal "P2P", user,
+// 2026-11-29). These stay as the single place type labels are shaped.
+export const txTypeLabel = (t: string) => t;
+export const transferTypeLabel = (t: string) => t;
 export const initials = (n: string) =>
   n
     .split(" ")

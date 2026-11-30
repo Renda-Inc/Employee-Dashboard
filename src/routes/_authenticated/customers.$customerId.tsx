@@ -124,6 +124,8 @@ function CustomerProfile() {
   const canRestrict = usePermission("customers.restrict");
   const canHold = usePermission("customers.hold");
   const canCase = usePermission("support.manage");
+  const canEditInfo = usePermission("customers.edit");
+  const canViewKyc = usePermission("kyc.view");
   const [freezeReason, setFreezeReason] = useState<string>(FREEZE_REASONS[0]);
   const [holdReason, setHoldReason] = useState<string>(HOLD_REASONS[0]);
   const [closureReason, setClosureReason] = useState<string>(CLOSURE_REASONS[0]);
@@ -329,9 +331,11 @@ function CustomerProfile() {
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
-                <DropdownMenuItem onClick={() => setTab("Personal Information")}>
-                  Edit customer information
-                </DropdownMenuItem>
+                {canEditInfo && (
+                  <DropdownMenuItem onClick={() => setTab("Personal Information")}>
+                    Edit customer information
+                  </DropdownMenuItem>
+                )}
                 <DropdownMenuItem onClick={() => setTab("Accounts")}>
                   Open banking accounts
                 </DropdownMenuItem>
@@ -342,14 +346,18 @@ function CustomerProfile() {
                 <DropdownMenuItem onClick={() => setTab("Activity History")}>
                   Activity history
                 </DropdownMenuItem>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem
-                  onClick={() =>
-                    navigate({ to: "/onboarding/$customerId", params: { customerId } })
-                  }
-                >
-                  Verification case
-                </DropdownMenuItem>
+                {canViewKyc && (
+                  <>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem
+                      onClick={() =>
+                        navigate({ to: "/onboarding/$customerId", params: { customerId } })
+                      }
+                    >
+                      Verification case
+                    </DropdownMenuItem>
+                  </>
+                )}
               </DropdownMenuContent>
             </DropdownMenu>
             {canCase && (

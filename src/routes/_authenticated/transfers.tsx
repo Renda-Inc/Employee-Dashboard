@@ -12,6 +12,7 @@ import {
 import { DataTable, FilterSelect, TabBar, type Column } from "@/components/tables/DataTable";
 import { StatusBadge } from "@/components/status/StatusBadge";
 import { fmtDateTime, lookup, transferTypeLabel } from "@/lib/format";
+import { toast } from "sonner";
 import type { Transfer } from "@/types/models";
 
 export const Route = createFileRoute("/_authenticated/transfers")({
@@ -32,7 +33,7 @@ const TABS = ["All Transfers", "RenPay", "Interac", "Account-to-Account"] as con
 type Tab = (typeof TABS)[number];
 const TYPE: Record<Tab, Transfer["transferType"] | null> = {
   "All Transfers": null,
-  RenPay: "P2P",
+  RenPay: "RenPay",
   Interac: "Interac",
   "Account-to-Account": "Account-to-Account",
 };
@@ -57,6 +58,7 @@ function Transfers() {
       (x) => x.transferId === t.id && x.transactionReference === t.transactionReference,
     );
     if (tx) navigate({ to: "/transactions/$transactionId", params: { transactionId: tx.id } });
+    else toast.error("No transaction record is linked to this transfer yet.");
   };
   const base: Column<Transfer>[] = [
     { key: "ref", header: "Reference", cell: (t) => <Mono>{t.transactionReference}</Mono> },
@@ -162,7 +164,7 @@ function Transfers() {
         key: "to",
         header: "To",
         cell: (t) =>
-          t.transferType === "P2P" ? (
+          t.transferType === "RenPay" ? (
             <CustomerCell customer={L.customer(t.recipientCustomerId)} />
           ) : t.transferType === "Interac" ? (
             <span className="text-muted-foreground">
@@ -195,7 +197,7 @@ function Transfers() {
             label="Status"
             value={status}
             onChange={setStatus}
-            options={["Pending", "Completed", "Failed"]}
+            options={["Pending", "Completed", "Failed", "Canceled"]}
           />
         }
       />

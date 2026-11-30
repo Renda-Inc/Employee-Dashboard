@@ -102,6 +102,21 @@ export interface AnalyticsSummary {
   topMerchants: { merchant: string; spend: number; transactions: number; sharePct: number }[];
   transactionMix: { type: string; count: number; volume: number; sharePct: number }[];
   registrations: { period: string; count: number }[];
+  cumulativeCustomers: { period: string; total: number }[];
+  balancesHeld: number;
+  alfie: {
+    byMonth: { period: string; events: number; resolved: number }[];
+    total: number;
+    open: number;
+    resolvedRatePct: number;
+    customersTouched: number;
+    byWorkflow: { workflow: string; count: number }[];
+  };
+  retention: {
+    closedTotal: number;
+    openRequests: number;
+    reasons: { reason: string; count: number }[];
+  };
   revenue: {
     planFeesCollected: number;
     mrr: number;

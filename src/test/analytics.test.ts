@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from "vitest";
-import { computeAnalytics } from "@/services/analytics";
+import { analyticsCsv, analyticsReportHtml, computeAnalytics } from "@/services/analytics";
 import { can } from "@/services/permissions";
 import { buildSeed } from "@/data/demo/seed";
 import type { DB, Role } from "@/types/models";
@@ -37,6 +37,16 @@ describe("analytics", () => {
     expect(Math.abs(planSpend - a.spendNow)).toBeLessThan(1);
     const merchantSpend = a.topMerchants.reduce((s, r) => s + r.spend, 0);
     expect(merchantSpend).toBeLessThanOrEqual(a.spendNow + 0.01);
+  });
+
+  it("trends, Alfie engagement, retention and report exports are populated", () => {
+    const a = computeAnalytics(db);
+    expect(a.cumulativeCustomers[a.cumulativeCustomers.length - 1].total).toBe(db.customers.length);
+    expect(a.balancesHeld).toBeGreaterThan(0);
+    expect(a.alfie.total).toBe(db.alfieEvents.length);
+    expect(a.topMerchants.length).toBeGreaterThan(8);
+    expect(analyticsCsv(a)).toContain("RenPay Sent");
+    expect(analyticsReportHtml(a, "2026-11-29")).toContain("Renda Analytics");
   });
 
   it("revenue nets plan fees and interchange against interest and cashback", () => {

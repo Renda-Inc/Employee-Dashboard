@@ -68,6 +68,7 @@ export interface Analytics {
   spendNow: number;
   spendDeltaPct: number | null;
   activeCustomers: number;
+  avgSpendPerActiveCustomer: number;
   newCustomersThisMonth: number;
   newCustomersLastMonth: number;
   byPlan: SegmentRow[];
@@ -78,6 +79,21 @@ export interface Analytics {
   topMerchants: { merchant: string; spend: number; transactions: number; sharePct: number }[];
   txnMix: { type: string; count: number; volume: number; sharePct: number }[];
   registrations: { period: string; label: string; count: number }[];
+  cumulativeCustomers: { period: string; label: string; total: number }[];
+  balancesHeld: number;
+  alfie: {
+    byMonth: { period: string; label: string; events: number; resolved: number }[];
+    total: number;
+    open: number;
+    resolvedRatePct: number;
+    customersTouched: number;
+    byWorkflow: { workflow: string; count: number }[];
+  };
+  retention: {
+    closedTotal: number;
+    openRequests: number;
+    reasons: { reason: string; count: number }[];
+  };
   revenue: {
     planFeesCollected: number;
     mrr: number;
@@ -127,14 +143,22 @@ const incomeBand = (income: number): string =>
         : INCOME_BANDS[3];
 
 export function computeAnalytics(db: DB): Analytics {
-  const entries = db.cashbackEntries;
-  const periods = [...new Set(entries.map((e) => e.period))].sort();
-  const anchorPeriod = periods[periods.length - 1] ?? new Date().toISOString().slice(0, 7);
+  const live = db.customers.filter((c) => c.customerStatus !== "Closed");
+  const liveIds = new Set(live.map((c) => c.id));
+  // The ledger view is the current customer base: a closed customer's
+  // entries are excluded everywhere, so segment spend always sums to
+  // the headline totals (audit fix, 2026-11-29).
+  const entries = db.cashbackEntries.filter((e) => liveIds.has(e.customerId));
+  const present = [...new Set(entries.map((e) => e.period))].sort();
+  const anchorPeriod = present[present.length - 1] ?? new Date().toISOString().slice(0, 7);
   const prevPeriod = shiftPeriod(anchorPeriod, -1);
   const anchorDate = new Date(`${anchorPeriod}-28T00:00:00Z`);
+  // The monthly series runs over calendar months ending at the
+  // anchor, so month-over-month deltas and segment growth compare
+  // the same pair of months everywhere.
+  const periods = [shiftPeriod(anchorPeriod, -2), prevPeriod, anchorPeriod];
 
   const planOf = new Map(db.subscriptions.map((s) => [s.customerId, s.plan] as const));
-  const live = db.customers.filter((c) => c.customerStatus !== "Closed");
 
   // Monthly spend series from the ledger (oldest to newest).
   const monthlySpend: MonthSpend[] = periods.map((period) => {
@@ -194,7 +218,7 @@ export function computeAnalytics(db: DB): Analytics {
   const byProvince = segment((c) => PROVINCE_NAMES[c.province] ?? c.province);
   const byAgeBand = segment((c) => ageBand(c.dateOfBirth, anchorDate), AGE_BANDS);
   const byIncomeBand = segment((c) => incomeBand(c.annualIncome), INCOME_BANDS);
-  const topCities = segment((c) => c.city, undefined, 5);
+  const topCities = segment((c) => c.city, undefined, 50);
 
   // Top merchants in the anchor month, from the same ledger.
   const merchantMap = new Map<string, { spend: number; transactions: number }>();
@@ -213,7 +237,7 @@ export function computeAnalytics(db: DB): Analytics {
       sharePct: spendNow > 0 ? Math.round((m.spend / spendNow) * 1000) / 10 : 0,
     }))
     .sort((a, b) => b.spend - a.spend)
-    .slice(0, 8);
+    .slice(0, 50);
 
   // Transaction mix over the most recent 30 days of transaction data.
   const txnTimes = db.transactions.map((t) => new Date(t.timestamp).getTime());
@@ -253,6 +277,77 @@ export function computeAnalytics(db: DB): Analytics {
   }));
   const newCustomersThisMonth = regMap.get(anchorPeriod) ?? 0;
   const newCustomersLastMonth = regMap.get(prevPeriod) ?? 0;
+
+  // Total customers at each month end (the growth line): everyone
+  // registered on or before that month, whatever their status now.
+  const cumulativeCustomers = regPeriods.map((period) => ({
+    period,
+    label: monthLabel(period),
+    total: db.customers.filter((c) => c.registrationDate.slice(0, 7) <= period).length,
+  }));
+
+  // Money held for customers: live account balances (issued accounts
+  // that are not closed).
+  const balancesHeld = round2(
+    db.accounts
+      .filter((x) => x.accountStatus === "Active" || x.accountStatus === "Restricted")
+      .reduce((s, x) => s + (x.ledgerBalance ?? x.availableBalance ?? 0), 0),
+  );
+
+  // Alfie engagement: the events Alfie raised, by month and workflow,
+  // with the resolution rate. This is Alfie's activity on customer
+  // accounts, the engagement the admin can see.
+  const alfieMap = new Map<string, { events: number; resolved: number }>();
+  for (const e of db.alfieEvents) {
+    const p = e.timestamp.slice(0, 7);
+    const m = alfieMap.get(p) ?? { events: 0, resolved: 0 };
+    m.events += 1;
+    if (e.status === "Resolved") m.resolved += 1;
+    alfieMap.set(p, m);
+  }
+  const alfieByMonth = [...alfieMap.keys()].sort().map((period) => ({
+    period,
+    label: monthLabel(period),
+    events: alfieMap.get(period)!.events,
+    resolved: alfieMap.get(period)!.resolved,
+  }));
+  const alfieResolved = db.alfieEvents.filter((e) => e.status === "Resolved").length;
+  const workflowMap = new Map<string, number>();
+  for (const e of db.alfieEvents)
+    workflowMap.set(e.workflow, (workflowMap.get(e.workflow) ?? 0) + 1);
+  const alfie = {
+    byMonth: alfieByMonth,
+    total: db.alfieEvents.length,
+    open: db.alfieEvents.length - alfieResolved,
+    resolvedRatePct: db.alfieEvents.length
+      ? Math.round((alfieResolved / db.alfieEvents.length) * 1000) / 10
+      : 0,
+    customersTouched: new Set(db.alfieEvents.map((e) => e.customerId).filter(Boolean)).size,
+    byWorkflow: [...workflowMap.entries()]
+      .map(([workflow, count]) => ({ workflow, count }))
+      .sort((x, y) => y.count - x.count),
+  };
+
+  // Retention: who actually left, and the reasons on their completed
+  // closures. Open or cancelled requests are not leavers and do not
+  // count toward the reasons (audit fix, 2026-11-29).
+  const reasonMap = new Map<string, number>();
+  for (const c of db.customers) {
+    if (c.closureRequest?.status === "Processed")
+      reasonMap.set(c.closureRequest.reason, (reasonMap.get(c.closureRequest.reason) ?? 0) + 1);
+  }
+  const retention = {
+    closedTotal: db.customers.filter((c) => c.customerStatus === "Closed").length,
+    openRequests: db.customers.filter(
+      (c) =>
+        c.closureRequest &&
+        (c.closureRequest.status === "Pending" || c.closureRequest.status === "In Progress"),
+    ).length,
+    reasons: [...reasonMap.entries()]
+      .map(([reason, count]) => ({ reason, count }))
+      .sort((x, y) => y.count - x.count)
+      .slice(0, 8),
+  };
 
   // Revenue for the anchor month.
   const inAnchor = (iso: string) => iso.slice(0, 7) === anchorPeriod;
@@ -323,6 +418,16 @@ export function computeAnalytics(db: DB): Analytics {
     spendNow,
     spendDeltaPct: pctChange(spendNow, spendPrev),
     activeCustomers: live.filter((c) => c.customerStatus === "Active").length,
+    // Numerator and denominator are the same population: spend by
+    // Active customers only, divided by Active customers (audit fix,
+    // 2026-11-29; the first version divided all ledger spend by the
+    // active count and overstated the average).
+    avgSpendPerActiveCustomer: (() => {
+      const actives = live.filter((c) => c.customerStatus === "Active");
+      if (!actives.length) return 0;
+      const sum = actives.reduce((s, c) => s + (nowSpend.get(c.id) ?? 0), 0);
+      return round2(sum / actives.length);
+    })(),
     newCustomersThisMonth,
     newCustomersLastMonth,
     byPlan,
@@ -333,6 +438,10 @@ export function computeAnalytics(db: DB): Analytics {
     topMerchants,
     txnMix,
     registrations,
+    cumulativeCustomers,
+    balancesHeld,
+    alfie,
+    retention,
     revenue: {
       planFeesCollected,
       mrr,
@@ -348,3 +457,140 @@ export function computeAnalytics(db: DB): Analytics {
 
 const fmt = (n: number) =>
   n.toLocaleString("en-CA", { style: "currency", currency: "CAD", maximumFractionDigits: 0 });
+
+/** Downloadable report: a flat CSV of every figure on the page. */
+export function analyticsCsv(a: Analytics): string {
+  const rows: string[][] = [
+    ["Renda Analytics", a.anchorLabel],
+    [],
+    ["Metric", "Value"],
+    ["Card spend (month)", String(a.spendNow)],
+    [
+      "Card spend change vs last month (%)",
+      a.spendDeltaPct === null ? "" : String(a.spendDeltaPct),
+    ],
+    ["Active customers", String(a.activeCustomers)],
+    ["New customers (month)", String(a.newCustomersThisMonth)],
+    ["Customer balances held", String(a.balancesHeld)],
+    ["MRR", String(a.revenue.mrr)],
+    ["Plan fees collected", String(a.revenue.planFeesCollected)],
+    ["Interchange (estimated)", String(a.revenue.interchangeEst)],
+    ["Interest paid", String(a.revenue.interestPaid)],
+    ["Cashback accrued", String(a.revenue.cashbackAccrued)],
+    ["Net revenue (modeled)", String(a.revenue.netModeled)],
+    [],
+    ["Monthly spend", "Period", "Spend", "Transactions", "Customers"],
+    ...a.monthlySpend.map((m) => [
+      "",
+      m.label,
+      String(m.spend),
+      String(m.transactions),
+      String(m.customers),
+    ]),
+    [],
+    ["Segment", "Name", "Customers", "Spend", "Avg per customer", "Share %", "Growth %"],
+    ...[
+      ["Plan", a.byPlan],
+      ["Province", a.byProvince],
+      ["Age band", a.byAgeBand],
+      ["Income band", a.byIncomeBand],
+      ["City", a.topCities],
+    ].flatMap(([dim, rows]) =>
+      (rows as SegmentRow[]).map((r) => [
+        String(dim),
+        r.key,
+        String(r.customers),
+        String(r.spend),
+        String(r.avgSpend),
+        String(r.sharePct),
+        r.growthPct === null ? "" : String(r.growthPct),
+      ]),
+    ),
+    [],
+    ["Top merchants", "Merchant", "Spend", "Transactions", "Share %"],
+    ...a.topMerchants.map((m) => [
+      "",
+      m.merchant,
+      String(m.spend),
+      String(m.transactions),
+      String(m.sharePct),
+    ]),
+    [],
+    ["Transaction mix (30 days)", "Type", "Count", "Volume", "Share %"],
+    ...a.txnMix.map((t) => ["", t.type, String(t.count), String(t.volume), String(t.sharePct)]),
+    [],
+    ["Alfie", "Events total", "Open", "Resolved %", "Customers touched"],
+    [
+      "",
+      String(a.alfie.total),
+      String(a.alfie.open),
+      String(a.alfie.resolvedRatePct),
+      String(a.alfie.customersTouched),
+    ],
+    [],
+    ["Retention", "Customers closed", "Open closure requests"],
+    ["", String(a.retention.closedTotal), String(a.retention.openRequests)],
+    ...a.retention.reasons.map((r) => ["Closure reason", r.reason, String(r.count)]),
+  ];
+  const esc = (v: string) => (/[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
+  return rows.map((r) => r.map(esc).join(",")).join("\n");
+}
+
+/** Downloadable report: a self-contained HTML summary that opens in
+ * any browser and prints cleanly to PDF. */
+export function analyticsReportHtml(a: Analytics, generatedAt: string): string {
+  const money = (n: number) => fmt(n);
+  const segTable = (title: string, rows: SegmentRow[]) => `
+    <h2>${title}</h2>
+    <table><thead><tr><th>Segment</th><th>Customers</th><th>Card spend</th><th>Avg per customer</th><th>Share</th><th>Growth</th></tr></thead>
+    <tbody>${rows
+      .map(
+        (r) =>
+          `<tr><td>${r.key}</td><td>${r.customers}</td><td>${money(r.spend)}</td><td>${money(r.avgSpend)}</td><td>${r.sharePct}%</td><td>${r.growthPct === null ? "-" : `${r.growthPct}%`}</td></tr>`,
+      )
+      .join("")}</tbody></table>`;
+  return `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Renda Analytics, ${a.anchorLabel}</title>
+<style>
+  body { font-family: -apple-system, "Segoe UI", Roboto, sans-serif; color: #16181d; margin: 40px auto; max-width: 880px; padding: 0 20px; }
+  h1 { font-size: 24px; margin-bottom: 2px; } h2 { font-size: 16px; margin-top: 28px; }
+  .sub { color: #5b6068; font-size: 13px; }
+  .kpis { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 18px; }
+  .kpi { border: 1px solid #e3e4e6; border-radius: 10px; padding: 12px 16px; min-width: 160px; }
+  .kpi .v { font-size: 20px; font-weight: 600; } .kpi .l { color: #5b6068; font-size: 12px; }
+  table { border-collapse: collapse; width: 100%; font-size: 13px; }
+  th, td { border-bottom: 1px solid #e3e4e6; padding: 6px 8px; text-align: left; }
+  td:not(:first-child), th:not(:first-child) { text-align: right; }
+  li { margin: 4px 0; font-size: 14px; }
+  .foot { color: #5b6068; font-size: 12px; margin-top: 32px; }
+</style></head><body>
+<h1>Renda Analytics</h1>
+<div class="sub">${a.anchorLabel} · Generated ${generatedAt} · Confidential, internal use</div>
+<div class="kpis">
+  <div class="kpi"><div class="v">${money(a.spendNow)}</div><div class="l">Card spend (${a.spendDeltaPct === null ? "no prior month" : `${a.spendDeltaPct}% vs last month`})</div></div>
+  <div class="kpi"><div class="v">${a.activeCustomers}</div><div class="l">Active customers (${a.newCustomersThisMonth} new)</div></div>
+  <div class="kpi"><div class="v">${money(a.balancesHeld)}</div><div class="l">Customer balances held</div></div>
+  <div class="kpi"><div class="v">${money(a.revenue.mrr)}</div><div class="l">MRR (${a.revenue.activePlus} Plus members)</div></div>
+  <div class="kpi"><div class="v">${money(a.revenue.netModeled)}</div><div class="l">Net revenue, modeled</div></div>
+</div>
+<h2>Highlights</h2>
+<ul>${a.insights.map((i) => `<li>${i}</li>`).join("")}</ul>
+${segTable("Segmentation by plan", a.byPlan)}
+${segTable("Segmentation by province", a.byProvince)}
+${segTable("Segmentation by age band", a.byAgeBand)}
+${segTable("Segmentation by income band", a.byIncomeBand)}
+<h2>Revenue, ${a.anchorLabel}</h2>
+<table><tbody>
+<tr><td>Plan fees collected</td><td>${money(a.revenue.planFeesCollected)}</td></tr>
+<tr><td>Interchange (estimated at ${INTERCHANGE_RATE_PCT}% of card spend)</td><td>${money(a.revenue.interchangeEst)}</td></tr>
+<tr><td>Interest paid to customers</td><td>-${money(a.revenue.interestPaid)}</td></tr>
+<tr><td>Cashback accrued</td><td>-${money(a.revenue.cashbackAccrued)}</td></tr>
+<tr><td><strong>Net revenue (modeled)</strong></td><td><strong>${money(a.revenue.netModeled)}</strong></td></tr>
+</tbody></table>
+<h2>Alfie engagement</h2>
+<p style="font-size:14px">${a.alfie.total} events, ${a.alfie.open} open, ${a.alfie.resolvedRatePct}% resolved, across ${a.alfie.customersTouched} customers.</p>
+<h2>Retention</h2>
+<p style="font-size:14px">${a.retention.closedTotal} customers closed to date, ${a.retention.openRequests} closure requests open. Top reasons: ${a.retention.reasons.map((r) => `${r.reason} (${r.count})`).join(", ") || "none recorded"}.</p>
+<p class="foot">Spend history is the card spend ledger. Interchange is estimated until processor settlement data replaces it. Figures are computed from Renda Admin records at generation time.</p>
+</body></html>`;
+}

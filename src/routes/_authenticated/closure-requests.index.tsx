@@ -16,10 +16,10 @@ export const Route = createFileRoute("/_authenticated/closure-requests/")({
       {
         name: "description",
         content:
-          "Customers who asked to close their account from the app, waiting to be processed.",
+          "Account closures requested by customers from the app and by employees, waiting to be processed.",
       },
       { property: "og:title", content: "Closure Requests | Renda Admin" },
-      { property: "og:description", content: "App closure requests and their processing." },
+      { property: "og:description", content: "Closure requests and their processing." },
     ],
   }),
   component: ClosureRequests,
@@ -183,7 +183,7 @@ function ClosureRequests() {
     <>
       <PageHeader
         title="Closure Requests"
-        subtitle="Closures requested by customers from the app and by employees from a restricted account's profile. Select a request to review it, assign it and process it in steps."
+        subtitle="Closures requested by customers from the app and by employees from the customer profile. Select a request to review it, assign it and process it in steps."
       />
       <div className="mb-4 flex flex-wrap gap-2 text-[13px]">
         <span className="rounded-full bg-warning-soft px-3 py-1 font-medium text-warning">
@@ -207,7 +207,7 @@ function ClosureRequests() {
           navigate({ to: "/closure-requests/$customerId", params: { customerId: c.id } })
         }
         emptyTitle="No closure requests"
-        emptyDescription="When a customer asks to close their account from the app, or an employee requests a closure from a restricted account, the request appears here."
+        emptyDescription="When a customer asks to close their account from the app, or an employee requests a closure from the customer profile, the request appears here."
         toolbar={
           <>
             <SearchInput value={q} onChange={setQ} placeholder="Search name, user ID, email" />
