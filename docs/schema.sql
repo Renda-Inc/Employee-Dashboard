@@ -136,6 +136,6 @@ INSERT INTO public.roles (name, description, department, landing_page, permissio
 ('Banking Operations', 'Runs account issuance and banking operational actions.', 'Banking Operations', '/accounts',
   ARRAY['dashboard.company','customers.view','customers.lifecycle','customers.restrict','kyc.view','accounts.view','accounts.manage','transactions.view','transactions.investigate','subscriptions.view','support.view','alfie.view','alfie.manage'], true),
 ('Card Operations', 'Manages cards, replacements and manufacturing batches.', 'Card Operations', '/cards',
-  ARRAY['customers.view','accounts.view','transactions.view','cards.view','cards.lock','cards.replace','manufacturing.manage','subscriptions.view','support.view','support.manage'], true),
+  ARRAY['customers.view','accounts.view','transactions.view','cards.view','cards.lock','cards.replace','manufacturing.manage','support.view','support.manage'], true),
 ('Read-Only Analyst', 'View-only access for reporting and analysis.', 'Operations', '/',
   ARRAY['customers.view','kyc.view','accounts.view','transactions.view','cards.view','subscriptions.view','support.view','alfie.view','audit.view'], true);

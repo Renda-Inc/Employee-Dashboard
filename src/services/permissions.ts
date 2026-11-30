@@ -128,7 +128,9 @@ export const ROLE_PERMISSIONS: Record<Role, Permission[]> = {
     "cards.lock",
     "cards.replace",
     "manufacturing.manage",
-    "subscriptions.view",
+    // No subscriptions.view (user, 2026-11-29): Plans & Subscriptions
+    // is a billing section. A customer's plan shows on their profile,
+    // and card eligibility enforces the Plus rule itself.
     "support.view",
     "support.manage",
   ],

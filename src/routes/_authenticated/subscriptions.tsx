@@ -32,6 +32,12 @@ function Subscriptions() {
   const L = lookup(db);
   const allowed = usePermission("subscriptions.view");
   const canManage = usePermission("subscriptions.manage");
+  // The Plus members total at the top is company data (user,
+  // 2026-11-29): it takes dashboard.company, so Customer Support
+  // keeps the section for plan changes without seeing the total
+  // subscriber number. The retry-window tile is their billing work
+  // queue and stays visible.
+  const canCompany = usePermission("dashboard.company");
   const [q, setQ] = useState("");
   const [plan, setPlan] = useState("all");
   const [status, setStatus] = useState("all");
@@ -174,7 +180,7 @@ function Subscriptions() {
         title="Plans & Subscriptions"
         subtitle="Membership records for Renda Everyday and Renda Plus. Prices in CAD."
       />
-      <div className="mb-5 grid gap-3 md:grid-cols-4">
+      <div className={`mb-5 grid gap-3 ${canCompany ? "md:grid-cols-4" : "md:grid-cols-3"}`}>
         <div className="panel px-4 py-3">
           <div className="text-[13px] text-muted-foreground">Renda Everyday</div>
           <div className="text-[18px] font-semibold">
@@ -193,10 +199,12 @@ function Subscriptions() {
             </span>
           </div>
         </div>
-        <div className="panel px-4 py-3">
-          <div className="text-[13px] text-muted-foreground">Plus members</div>
-          <div className="text-[18px] font-semibold tabular">{plus.length}</div>
-        </div>
+        {canCompany && (
+          <div className="panel px-4 py-3">
+            <div className="text-[13px] text-muted-foreground">Plus members</div>
+            <div className="text-[18px] font-semibold tabular">{plus.length}</div>
+          </div>
+        )}
         <div className="panel px-4 py-3">
           <div className="text-[13px] text-muted-foreground">Plus fees in retry window</div>
           <div className="text-[18px] font-semibold tabular">

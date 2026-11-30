@@ -25,4 +25,10 @@ describe("dashboard.company holders", () => {
       expect(can(role, "dashboard.company")).toBe(false);
     }
   });
+
+  it("Card Operations has no Plans & Subscriptions access; Support keeps its plan-change path", () => {
+    expect(can("Card Operations", "subscriptions.view")).toBe(false);
+    expect(can("Customer Support", "subscriptions.view")).toBe(true);
+    expect(can("Customer Support", "subscriptions.manage")).toBe(true);
+  });
 });
