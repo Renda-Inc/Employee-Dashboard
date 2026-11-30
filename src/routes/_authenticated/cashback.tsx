@@ -87,6 +87,10 @@ function CashbackPage() {
             value: fmtMoney(s.forfeitedTotal),
             note: `${s.forfeitedEntries} entries returned to Renda when accounts closed`,
             icon: Undo2,
+            // A fifth tile wraps under the four standard ones; span
+            // the full row so it reads as a deliberate strip, not a
+            // leftover quarter tile (UI audit, 2026-11-30).
+            className: "sm:col-span-2 xl:col-span-4",
           },
         ]
       : []),
@@ -238,7 +242,10 @@ function CashbackPage() {
       />
       <div className="mb-8 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {stats.map((k) => (
-          <div key={k.label} className="panel min-w-0 px-5 py-5">
+          <div
+            key={k.label}
+            className={`panel min-w-0 px-5 py-5 ${"className" in k ? k.className : ""}`}
+          >
             <div className="flex items-center justify-between gap-2 text-[14px] text-muted-foreground">
               <span>{k.label}</span>
               <k.icon className="size-4 shrink-0" />

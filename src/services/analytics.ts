@@ -330,11 +330,16 @@ export function computeAnalytics(db: DB): Analytics {
 
   // Retention: who actually left, and the reasons on their completed
   // closures. Open or cancelled requests are not leavers and do not
-  // count toward the reasons (audit fix, 2026-11-29).
+  // count toward the reasons (audit fix, 2026-11-29). Legacy closures
+  // that predate the request flow carry their reason on the closure
+  // record itself; count those too, or the panel shows leavers with
+  // no reasons (audit fix, 2026-11-30).
   const reasonMap = new Map<string, number>();
   for (const c of db.customers) {
     if (c.closureRequest?.status === "Processed")
       reasonMap.set(c.closureRequest.reason, (reasonMap.get(c.closureRequest.reason) ?? 0) + 1);
+    else if (c.customerStatus === "Closed" && c.closure?.reason)
+      reasonMap.set(c.closure.reason, (reasonMap.get(c.closure.reason) ?? 0) + 1);
   }
   const retention = {
     closedTotal: db.customers.filter((c) => c.customerStatus === "Closed").length,

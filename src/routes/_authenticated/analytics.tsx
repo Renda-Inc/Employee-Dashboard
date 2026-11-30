@@ -597,7 +597,7 @@ function Analytics() {
                 <thead>
                   <tr className="border-b text-left text-muted-foreground">
                     <th className="py-2 pr-3 font-medium">Closure reason</th>
-                    <th className="py-2 text-right font-medium">Requests</th>
+                    <th className="py-2 text-right font-medium">Closures</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -610,7 +610,7 @@ function Analytics() {
                   {a.retention.reasons.length === 0 && (
                     <tr>
                       <td className="py-2 text-muted-foreground" colSpan={2}>
-                        No closure requests on record.
+                        No completed closures on record.
                       </td>
                     </tr>
                   )}

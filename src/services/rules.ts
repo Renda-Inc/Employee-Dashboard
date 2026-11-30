@@ -94,13 +94,13 @@ export function addMonths(iso: string, months: number): string {
  * freezes are Support and Banking Operations, holds are Compliance,
  * and the buttons follow the permissions so there is no confusion. */
 export const RESTRICTION_REASONS = [
-  "Suspected fraud",
-  "Customer request",
-  "Lost or stolen device",
-  "AML review",
+  "Suspect Fraud",
+  "Customer Request",
+  "Lost or Stolen Device",
+  "AML Review",
   "Sanctions",
   "Abuse",
-  "Other",
+  "Others",
 ] as const;
 
 /** Reasons for an operational freeze (Support or Banking Operations). */

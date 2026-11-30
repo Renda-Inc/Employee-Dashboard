@@ -234,15 +234,23 @@ function CustomerProfile() {
                       : "Place compliance hold"}
                   </Button>
                 }
-                title="Place compliance hold"
+                title={
+                  c.customerStatus === "Restricted"
+                    ? "Escalate to compliance hold"
+                    : "Place compliance hold"
+                }
                 description="Compliance only. Blocks outbound activity only: the customer can still log in and receive money, but cannot send, spend or withdraw. Only Compliance can lift a restriction."
                 reasonLabel="Note (required)"
                 minReason={5}
                 onConfirm={(note) =>
                   operations.restrictCustomer(c.id, "Compliance Hold", holdReason, note)
                 }
-                success="Compliance hold placed"
-                confirmLabel="Place hold"
+                success={
+                  c.customerStatus === "Restricted"
+                    ? "Escalated to compliance hold"
+                    : "Compliance hold placed"
+                }
+                confirmLabel={c.customerStatus === "Restricted" ? "Escalate" : "Place hold"}
               >
                 <div className="space-y-1">
                   <Label htmlFor="hold-reason">Reason</Label>

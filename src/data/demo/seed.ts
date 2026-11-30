@@ -31,7 +31,7 @@ export const DEMO_NOW = new Date("2026-10-28T16:00:00Z").getTime();
  * data changes shape or content in a way saved browser data must not
  * keep: stored datasets with any other version are discarded and
  * reseeded on load. */
-export const DATASET_VERSION = 17;
+export const DATASET_VERSION = 18;
 const H = 3600_000;
 const D = 24 * H;
 const iso = (ms: number) => new Date(ms).toISOString();
@@ -672,7 +672,7 @@ export function buildSeed(): DB {
           ? n % 2 === 0
             ? {
                 kind: "Operational Freeze" as const,
-                reason: "Suspected fraud",
+                reason: "Suspect Fraud",
                 note: "Freeze placed after unusual sign-in and transfer activity; review in progress.",
                 setBy: "emp_01",
                 setAt: ago(4),
@@ -680,7 +680,7 @@ export function buildSeed(): DB {
               }
             : {
                 kind: "Compliance Hold" as const,
-                reason: "AML review",
+                reason: "AML Review",
                 note: "Enhanced due diligence in progress; source-of-funds documents requested.",
                 setBy: "emp_01",
                 setAt: ago(6),

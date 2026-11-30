@@ -21,8 +21,8 @@ const daysAgo = (n: number) => new Date(NOW - n * DAY).toISOString();
 
 describe("restriction and closure policy", () => {
   it("has the standard reason lists", () => {
-    expect(RESTRICTION_REASONS).toContain("Suspected fraud");
-    expect(RESTRICTION_REASONS).toContain("AML review");
+    expect(RESTRICTION_REASONS).toContain("Suspect Fraud");
+    expect(RESTRICTION_REASONS).toContain("AML Review");
     expect(RESTRICTION_REASONS).toContain("Sanctions");
     expect(CLOSURE_REASONS).toContain("Customer request");
     expect(CLOSURE_REASONS).toContain("Inactivity");
@@ -50,19 +50,19 @@ describe("restriction and closure policy", () => {
 
   it("uses one shared reason list for freezes and holds", () => {
     // Settled with the backend 2026-11-30: the user's original list
-    // serves both kinds, with Other added. Ownership still differs
+    // serves both kinds, with Others added. Ownership still differs
     // by kind (Support/Banking Ops freeze, Compliance holds); only
     // the reason list is shared.
     expect(FREEZE_REASONS).toEqual(RESTRICTION_REASONS);
     expect(HOLD_REASONS).toEqual(RESTRICTION_REASONS);
     for (const r of [
-      "Suspected fraud",
-      "Customer request",
-      "Lost or stolen device",
-      "AML review",
+      "Suspect Fraud",
+      "Customer Request",
+      "Lost or Stolen Device",
+      "AML Review",
       "Sanctions",
       "Abuse",
-      "Other",
+      "Others",
     ])
       expect(RESTRICTION_REASONS).toContain(r);
   });

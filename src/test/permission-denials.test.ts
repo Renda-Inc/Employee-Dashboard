@@ -36,7 +36,7 @@ describe("permission denials for money and lifecycle operations", () => {
       localOperations.cancelInteracTransfer(pendingInterac().id, "Asked by sender"),
     ).rejects.toBeInstanceOf(PermissionError);
     await expect(
-      localOperations.restrictCustomer(c.id, "Operational Freeze", "Suspected fraud", note),
+      localOperations.restrictCustomer(c.id, "Operational Freeze", "Suspect Fraud", note),
     ).rejects.toBeInstanceOf(PermissionError);
     await expect(localOperations.liftRestriction(c.id, note)).rejects.toBeInstanceOf(
       PermissionError,
@@ -70,10 +70,10 @@ describe("permission denials for money and lifecycle operations", () => {
     asCompliance();
     const a = anyCustomer();
     await expect(
-      localOperations.restrictCustomer(a.id, "Operational Freeze", "Suspected fraud", note),
+      localOperations.restrictCustomer(a.id, "Operational Freeze", "Suspect Fraud", note),
     ).rejects.toBeInstanceOf(PermissionError);
     // But a compliance hold is exactly Compliance's action.
-    await localOperations.restrictCustomer(a.id, "Compliance Hold", "AML review", note);
+    await localOperations.restrictCustomer(a.id, "Compliance Hold", "AML Review", note);
     expect(getState().customers.find((c) => c.id === a.id)!.restriction?.kind).toBe(
       "Compliance Hold",
     );
@@ -82,10 +82,10 @@ describe("permission denials for money and lifecycle operations", () => {
     asSupport();
     const b = anyCustomer();
     await expect(
-      localOperations.restrictCustomer(b.id, "Compliance Hold", "AML review", note),
+      localOperations.restrictCustomer(b.id, "Compliance Hold", "AML Review", note),
     ).rejects.toBeInstanceOf(PermissionError);
     // But an operational freeze is exactly Support's action.
-    await localOperations.restrictCustomer(b.id, "Operational Freeze", "Suspected fraud", note);
+    await localOperations.restrictCustomer(b.id, "Operational Freeze", "Suspect Fraud", note);
     expect(getState().customers.find((c) => c.id === b.id)!.restriction?.kind).toBe(
       "Operational Freeze",
     );

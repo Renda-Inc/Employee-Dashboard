@@ -309,9 +309,11 @@ function restrictCustomer(customerId: string, kind: RestrictionKind, reason: str
     name(c),
   );
   if (note.trim().length < 5) throw new RuleError("A note is required (at least 5 characters).");
-  // Reasons come from the fixed list for the kind (product rule, user,
-  // 2026-11-24): freezes and holds have different reason sets, and the
-  // service enforces them rather than trusting the dialog.
+  // Reasons come from ONE shared list for both kinds (user decision,
+  // 2026-11-30, settled with the backend; FREEZE_REASONS and
+  // HOLD_REASONS both alias RESTRICTION_REASONS). What differs by
+  // kind is ownership, enforced above. The service enforces the list
+  // rather than trusting the dialog.
   const allowedReasons: readonly string[] =
     kind === "Compliance Hold" ? HOLD_REASONS : FREEZE_REASONS;
   if (!allowedReasons.includes(reason))
