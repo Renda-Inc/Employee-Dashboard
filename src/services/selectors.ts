@@ -2,7 +2,7 @@
 import { DEFAULT_EMPLOYEE_PREFERENCES, type DB, type EmployeePreferences } from "@/types/models";
 import type { Permission } from "./permissions";
 import { fullName } from "@/lib/format";
-import { ACTIVATION_FOLLOWUP_DAYS, activationOverdue, setupIncomplete } from "./rules";
+import { ACTIVATION_FOLLOWUP_DAYS, activationOverdue } from "./rules";
 
 export interface QueueItem {
   id: string;
@@ -54,20 +54,12 @@ export function attentionQueue(db: DB): QueueItem[] {
         params: { customerId: c.id },
         tone: "danger",
       });
-    if (setupIncomplete(c))
-      items.push({
-        id: `q_setup_${c.id}`,
-        perm: "customers.view",
-        type: "Setup incomplete",
-        record: fullName(c),
-        detail:
-          "Accounts issued and active, but the customer has not finished app setup (plan choice, biometrics, card design), so they are not fully live yet",
-        at: c.updatedAt,
-        action: "Open",
-        to: "/customers/$customerId",
-        params: { customerId: c.id },
-        tone: "warning",
-      });
+    // "Setup incomplete" is deliberately NOT a notification either
+    // (user, 2026-12-05): a customer stuck in app setup is followed
+    // up by automated lifecycle messaging from the app and backend,
+    // not by an ops bell item with no action attached. The state
+    // itself stays on the record (Setup In Progress, and
+    // setupIncomplete in rules.ts still defines it).
     if (c.closureRequest?.status === "Pending" || c.closureRequest?.status === "In Progress") {
       const assignee = c.closureRequest.assignedTo
         ? db.employees.find((e) => e.id === c.closureRequest!.assignedTo)

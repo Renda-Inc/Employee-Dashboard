@@ -73,7 +73,7 @@ The bell in the top bar is the signed-in employee's attention queue:
 work that needs a person, computed live from the records (the same
 queue that fills the Overview's attention panel). It shows at most 12
 items, newest first, only the ones the employee's role can open, and
-read state is kept per employee. There are 14 notification types:
+read state is kept per employee. There are 13 notification types:
 
 **KYC & onboarding** (toggleable per employee in Settings)
 
@@ -86,20 +86,19 @@ read state is kept per employee. There are 14 notification types:
 
 **Customers & billing** (always on)
 
-- **Setup incomplete**: accounts are issued and active, but the
-  customer has not finished app setup (plan choice, biometrics, card
-  design) after 2 days.
 - **Closure requested**: a new closure request is waiting.
 - **Closure being processed**: a closure request is in progress.
 
-Deliberately not notifications (user, 2026-12-05): Plus card
-selection outstanding (an upgrade cannot complete without selecting
-a card, so there is nothing to chase), Plus payment retrying and
-Plus downgrade due (they happen at volume every month and no
-employee action attaches to either; the billing system owns retries
-and the downgrade is automatic). All three remain visible as metrics
-and record states on the Subscriptions page and the customer
-profile.
+Deliberately not notifications (user, 2026-12-05): Setup incomplete
+(a customer stuck in app setup is followed up by automated lifecycle
+messaging from the app and backend, not by an ops bell item; the
+Setup In Progress state stays on the record), Plus card selection
+outstanding (an upgrade cannot complete without selecting a card,
+so there is nothing to chase), Plus payment retrying and Plus
+downgrade due (they happen at volume every month and no employee
+action attaches to either; the billing system owns retries and the
+downgrade is automatic). All four remain visible as metrics and
+record states on the Subscriptions page and the customer profile.
 
 **Card orders & manufacturing** (toggleable per employee in Settings)
 
