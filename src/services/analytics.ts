@@ -149,7 +149,11 @@ export function computeAnalytics(db: DB): Analytics {
   // entries are excluded everywhere, so segment spend always sums to
   // the headline totals (audit fix, 2026-11-29).
   const entries = db.cashbackEntries.filter((e) => liveIds.has(e.customerId));
-  const present = [...new Set(entries.map((e) => e.period))].sort();
+  // Analytics buckets the ledger by the month cashback was EARNED; the
+  // entry's own period is its payout Friday (weekly payouts, user
+  // 2026-12-05), not a month.
+  const entryMonth = (e: DB["cashbackEntries"][number]) => e.earnedAt.slice(0, 7);
+  const present = [...new Set(entries.map((e) => entryMonth(e)))].sort();
   const anchorPeriod = present[present.length - 1] ?? new Date().toISOString().slice(0, 7);
   const prevPeriod = shiftPeriod(anchorPeriod, -1);
   const anchorDate = new Date(`${anchorPeriod}-28T00:00:00Z`);
@@ -162,7 +166,7 @@ export function computeAnalytics(db: DB): Analytics {
 
   // Monthly spend series from the ledger (oldest to newest).
   const monthlySpend: MonthSpend[] = periods.map((period) => {
-    const rows = entries.filter((e) => e.period === period);
+    const rows = entries.filter((e) => entryMonth(e) === period);
     return {
       period,
       label: monthLabel(period),
@@ -178,7 +182,7 @@ export function computeAnalytics(db: DB): Analytics {
   const spendByCustomer = (period: string) => {
     const map = new Map<string, number>();
     for (const e of entries) {
-      if (e.period !== period) continue;
+      if (entryMonth(e) !== period) continue;
       map.set(e.customerId, round2((map.get(e.customerId) ?? 0) + e.spendAmount));
     }
     return map;
@@ -223,7 +227,7 @@ export function computeAnalytics(db: DB): Analytics {
   // Top merchants in the anchor month, from the same ledger.
   const merchantMap = new Map<string, { spend: number; transactions: number }>();
   for (const e of entries) {
-    if (e.period !== anchorPeriod) continue;
+    if (entryMonth(e) !== anchorPeriod) continue;
     const m = merchantMap.get(e.description) ?? { spend: 0, transactions: 0 };
     m.spend += e.spendAmount;
     m.transactions += 1;
@@ -378,7 +382,7 @@ export function computeAnalytics(db: DB): Analytics {
       .reduce((s, t) => s + t.amount, 0),
   );
   const cashbackAccrued = round2(
-    entries.filter((e) => e.period === anchorPeriod).reduce((s, e) => s + e.amount, 0),
+    entries.filter((e) => entryMonth(e) === anchorPeriod).reduce((s, e) => s + e.amount, 0),
   );
 
   // Computed takeaways for marketing and publishing.

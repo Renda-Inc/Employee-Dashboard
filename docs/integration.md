@@ -115,9 +115,9 @@ they are system or webhook events and must not be employee endpoints:
 - Plus renewal attempts and the retry schedule
   (`recordRenewalAttempt`): run by the billing system on its own
   schedule. The admin has no control over retries by product decision.
-- Cashback month-end payout: an automatic job at midnight on the last
-  day of the month. The admin's Run payout button stands in for it in
-  the demo only.
+- Cashback Friday payout: an automatic job every Friday (changed from
+  month-end on 2026-12-05). The admin's Run payout button stands in
+  for it in the demo only.
 - SLA clocks (KYC review, support first action): settings exist in the
   admin as labelled placeholders; tracking is a backend build.
 
@@ -133,16 +133,22 @@ they are system or webhook events and must not be employee endpoints:
   request sends it; step 3 adopts that payout (amount, email,
   reference) and must never create a second one. A request cancelled
   after its payout was sent keeps the payout details on the record.
+  The payout amount is everything the customer is owed (2026-12-05):
+  the account balances plus the interest and cashback accrued up to
+  the closure, as line items on the one Interac transfer; the request
+  records the interest and cashback components of the amount sent.
   Closure itself is a process (2026-11-29): there is no direct close
   endpoint. An employee starts a closure via `createClosureRequest`
   (reason and note, initiator recorded), available at any stage
   whether or not the account is restricted; a closure completes
   only as step 3 of processing a request.
 - **Cashback runs** pay only `Accrued` entries, one credit per customer
-  into Smart Spend. A customer who closes before the payout forfeits
-  their accrued cashback to the company: exclude closed customers from
-  the run, mark their entries forfeited, and count run totals from
-  amounts actually credited only.
+  into Smart Spend. Earned cashback is never forfeited (2026-12-05,
+  reversing the earlier forfeiture policy): a closing customer's
+  unpaid cashback is settled by their closure payout, which marks the
+  entries Paid, so runs exclude closed customers because there is
+  nothing left to pay them, and run totals count amounts actually
+  credited only.
 
 ## Demo-only: must not survive into production
 

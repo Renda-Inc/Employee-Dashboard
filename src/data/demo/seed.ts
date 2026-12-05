@@ -22,7 +22,14 @@ import type {
   Transfer,
   TxnStatus,
 } from "@/types/models";
-import { CASHBACK_RATE_PCT, closureBalanceSnapshot, PLAN_PRICES } from "@/services/rules";
+import {
+  accruedCashback,
+  accruedInterest,
+  CASHBACK_RATE_PCT,
+  cashbackPeriodOf,
+  closureBalanceSnapshot,
+  PLAN_PRICES,
+} from "@/services/rules";
 
 export const DEMO_NOW = new Date("2026-10-28T16:00:00Z").getTime();
 
@@ -31,7 +38,7 @@ export const DEMO_NOW = new Date("2026-10-28T16:00:00Z").getTime();
  * data changes shape or content in a way saved browser data must not
  * keep: stored datasets with any other version are discarded and
  * reseeded on load. */
-export const DATASET_VERSION = 18;
+export const DATASET_VERSION = 19;
 const H = 3600_000;
 const D = 24 * H;
 const iso = (ms: number) => new Date(ms).toISOString();
@@ -1328,12 +1335,16 @@ export function buildSeed(): DB {
     }
   }
 
-  // Cashback (post-launch feature, user 2026-11-28): accrues on completed
-  // card purchases at the plan rate and is paid into Smart Spend at
-  // month end. October entries come from the real card purchases above
-  // and are still accruing; September entries are complete and waiting
-  // for the month-end payout; August entries were paid out on
-  // September 30, so the screen opens on a full cycle.
+  // Cashback (post-launch feature, user 2026-11-28; paid weekly, user
+  // 2026-12-05): accrues on completed card purchases at the plan rate
+  // through the week and is paid into Smart Spend every Friday. Weeks
+  // run Saturday to Friday; an entry's period is the Friday that ends
+  // its week. The demo clock is Wednesday Oct 28, 2026, so entries from
+  // the real card purchases above in the current week (period
+  // 2026-10-30) are still Accruing, earlier weeks are Accrued, and the
+  // synthetic rounds below add one Accrued week (ending Fri Oct 23)
+  // and one Paid week (ending Fri Oct 16, paid that Friday), so the
+  // screen opens on a full cycle.
   const cashbackEntries: CashbackEntry[] = [];
   let cbN = 0;
   const planOf = (cid: string): "Everyday" | "Plus" =>
@@ -1342,10 +1353,11 @@ export function buildSeed(): DB {
     cbN++;
     cashbackEntries.push({ id: `cb_${String(cbN).padStart(4, "0")}`, ...e });
   };
+  const currentPeriod = cashbackPeriodOf(iso(DEMO_NOW));
   for (const t of transactions) {
     if (t.transactionType !== "Card Purchase" || t.status !== "Completed") continue;
     const rate = CASHBACK_RATE_PCT[planOf(t.customerId)];
-    const period = t.timestamp.slice(0, 7);
+    const period = cashbackPeriodOf(t.timestamp);
     addCashback({
       customerId: t.customerId,
       transactionId: t.id,
@@ -1355,7 +1367,7 @@ export function buildSeed(): DB {
       ratePct: rate,
       spendAmount: t.amount,
       amount: Math.round(t.amount * rate) / 100,
-      status: period >= "2026-10" ? "Accruing" : "Accrued",
+      status: period === currentPeriod ? "Accruing" : "Accrued",
       earnedAt: t.timestamp,
       paidAt: null,
       payoutReference: null,
@@ -1369,8 +1381,8 @@ export function buildSeed(): DB {
       period: string;
       status: "Accrued" | "Paid";
     }[] = [
-      { daysMin: 30, daysSpan: 27, period: "2026-09", status: "Accrued" },
-      { daysMin: 60, daysSpan: 28, period: "2026-08", status: "Paid" },
+      { daysMin: 5, daysSpan: 7, period: "2026-10-23", status: "Accrued" },
+      { daysMin: 12, daysSpan: 7, period: "2026-10-16", status: "Paid" },
     ];
     for (const r of rounds) {
       const count = 3 + Math.floor(rnd() * 3);
@@ -1387,23 +1399,23 @@ export function buildSeed(): DB {
           amount: Math.round(spend * rate) / 100,
           status: r.status,
           earnedAt: ago(r.daysMin + Math.floor(rnd() * r.daysSpan), Math.floor(rnd() * 12)),
-          paidAt: r.status === "Paid" ? ago(28, 2) : null,
-          payoutReference: r.status === "Paid" ? "CB-2026-08" : null,
+          paidAt: r.status === "Paid" ? ago(12, 2) : null,
+          payoutReference: r.status === "Paid" ? "CB-2026-10-16" : null,
         });
       }
     }
   }
-  const augPaid = cashbackEntries.filter((e) => e.period === "2026-08" && e.status === "Paid");
+  const lastPaid = cashbackEntries.filter((e) => e.period === "2026-10-16" && e.status === "Paid");
   const cashbackPayoutRuns: CashbackPayoutRun[] = [
     {
       id: "cbr_0001",
-      periods: ["2026-08"],
-      runAt: ago(28, 2),
+      periods: ["2026-10-16"],
+      runAt: ago(12, 2),
       runBy: "emp_05",
-      totalAmount: Math.round(augPaid.reduce((s, e) => s + e.amount, 0) * 100) / 100,
-      customerCount: new Set(augPaid.map((e) => e.customerId)).size,
-      entryCount: augPaid.length,
-      reference: "CB-2026-08",
+      totalAmount: Math.round(lastPaid.reduce((s, e) => s + e.amount, 0) * 100) / 100,
+      customerCount: new Set(lastPaid.map((e) => e.customerId)).size,
+      entryCount: lastPaid.length,
+      reference: "CB-2026-10-16",
     },
   ];
 
@@ -2077,6 +2089,8 @@ export function buildSeed(): DB {
       feedback: s.leaving.feedback,
       payoutEmail: c.email,
       balances: closureBalanceSnapshot(accounts, goals, c.id),
+      interestAccrued: accruedInterest(transactions, c.id),
+      cashbackAccrued: accruedCashback(cashbackEntries, c.id),
       status: s.leaving.assignedTo ? "In Progress" : "Pending",
       assignedTo: s.leaving.assignedTo ?? null,
       assignedAt: s.leaving.assignedTo ? ago(Math.max(0, s.leaving.daysAgo - 1)) : null,

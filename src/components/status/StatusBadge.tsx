@@ -10,7 +10,6 @@ const TONE: Record<string, Tone> = {
   Paid: "success",
   Accrued: "warning",
   Accruing: "info",
-  Forfeited: "neutral",
   Resolved: "success",
   Activated: "success",
   Submitted: "success",

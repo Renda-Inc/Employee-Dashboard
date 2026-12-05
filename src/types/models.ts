@@ -68,6 +68,12 @@ export interface ClosureRequest {
   /** Balances when the request was made. `goals` is the amount held in
    * savings goals; it is part of the Sense Save balance, not extra. */
   balances: { smartSpend: number; senseSave: number; goals: number; total: number };
+  /** Interest and cashback accrued when the request was made (user,
+   * 2026-12-05): both are owed to the customer, so the closure payout
+   * pays them out on top of the balances. Earned cashback is never
+   * forfeited. Absent on requests seeded before these fields existed. */
+  interestAccrued?: number;
+  cashbackAccrued?: number;
   status: "Pending" | "In Progress" | "Processed" | "Cancelled";
   /** Employee working the request once processing has started (step 1
    * of processing assigns it, to themselves or to someone else). */
@@ -89,6 +95,11 @@ export interface ClosureRequest {
   payoutSentAt: string | null;
   payoutSentBy: string | null;
   payoutAmount: number | null;
+  /** The interest and cashback components of the payout actually sent
+   * in step 2; the rest of `payoutAmount` is account balances. Null
+   * until the payout has been sent. */
+  payoutInterest?: number | null;
+  payoutCashback?: number | null;
   /** Security answer recorded with the payout, for a customer who
    * does not have Interac autodeposit: they answer it to deposit the
    * payout. Null when no answer was set (autodeposit). */
@@ -224,13 +235,15 @@ export interface Transaction {
 
 export type TransferType = "RenPay" | "Interac" | "Account-to-Account";
 
-/** Cashback (post-launch feature, user 2026-11-28): cashback accrues on
- * eligible transactions during the month (Accruing), the month closes
- * (Accrued, waiting for the payout), and one month-end payout run pays
- * every accrued entry into the customer's Smart Spend (Paid). Rates are
- * program parameters (CASHBACK_RATE_PCT in rules.ts), not settings this
- * admin can change. */
-export type CashbackStatus = "Accruing" | "Accrued" | "Paid" | "Forfeited";
+/** Cashback (post-launch feature, user 2026-11-28; paid weekly, user
+ * 2026-12-05): cashback accrues on eligible transactions during the
+ * week (Accruing), the week closes on Friday (Accrued, waiting for the
+ * payout), and one Friday payout run pays every accrued entry into the
+ * customer's Smart Spend (Paid). Rates are program parameters
+ * (CASHBACK_RATE_PCT in rules.ts), not settings this admin can change.
+ * Earned cashback is owed to the customer: a closure payout includes
+ * whatever is still unpaid, and it is never forfeited. */
+export type CashbackStatus = "Accruing" | "Accrued" | "Paid";
 export interface CashbackEntry {
   id: string;
   customerId: string;
@@ -238,7 +251,8 @@ export interface CashbackEntry {
   transactionId: string | null;
   description: string;
   category: string;
-  /** Accrual month, "YYYY-MM". */
+  /** Payout Friday of the entry's accrual week, "YYYY-MM-DD" (weeks
+   * run Saturday to Friday and are paid on the Friday). */
   period: string;
   ratePct: number;
   spendAmount: number;

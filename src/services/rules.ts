@@ -1,5 +1,13 @@
 // Pure business rules. No UI, no storage, easy to test and to move server-side later.
-import type { Account, CardOrder, Customer, Plan } from "@/types/models";
+import type {
+  Account,
+  CardOrder,
+  CashbackEntry,
+  Customer,
+  DB,
+  Plan,
+  Transaction,
+} from "@/types/models";
 
 export const PLAN_PRICES: Record<Plan, number> = { Everyday: 0, Plus: 9.96 };
 
@@ -215,18 +223,28 @@ export function billingDowngradeDue(
   return now >= new Date(sub.nextBillingDate).getTime();
 }
 
-/** Cashback program parameters (post-launch feature, user 2026-11-28).
- * Cashback accrues on completed card purchases at the customer's plan
- * rate and is paid into Smart Spend by one payout run at month end.
- * These rates are the demo program parameters: they live in code, not
- * in Settings, so the admin has no control over them (the same pattern
- * as the Plus retry schedule). */
+/** Cashback program parameters (post-launch feature, user 2026-11-28;
+ * payout timing changed by the user 2026-12-05). Cashback accrues on
+ * completed card purchases at the customer's plan rate through the
+ * week and is paid into Smart Spend every Friday: an entry is Accruing
+ * during its accrual week, Accrued once that week has closed, and Paid
+ * by the Friday payout run. These rates are the demo program
+ * parameters: they live in code, not in Settings, so the admin has no
+ * control over them (the same pattern as the Plus retry schedule). */
 export const CASHBACK_RATE_PCT: Record<Plan, number> = { Everyday: 1, Plus: 2 };
 export const CASHBACK_ELIGIBLE_TYPE = "Card Purchase";
 
-/** The accrual period ("YYYY-MM") a timestamp belongs to. */
+/** The period a timestamp's cashback belongs to: the payout Friday
+ * ("YYYY-MM-DD") of its accrual week. Accrual weeks run Saturday
+ * through Friday and are paid on the Friday that ends them, so a
+ * purchase on a Friday belongs to that same Friday, and a purchase on
+ * a Saturday belongs to the Friday six days later. */
 export function cashbackPeriodOf(timestamp: string): string {
-  return timestamp.slice(0, 7);
+  const d = new Date(timestamp);
+  const day = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
+  const untilFriday = (5 - day.getUTCDay() + 7) % 7;
+  day.setUTCDate(day.getUTCDate() + untilFriday);
+  return day.toISOString().slice(0, 10);
 }
 
 const MONTH_NAMES = [
@@ -243,8 +261,90 @@ const MONTH_NAMES = [
   "November",
   "December",
 ];
-/** "2026-09" -> "September 2026", for display. */
+/** "2026-10-30" -> "week ending Fri, Oct 30, 2026", for display. */
 export function cashbackPeriodLabel(period: string): string {
-  const [y, m] = period.split("-");
-  return `${MONTH_NAMES[Number(m) - 1] ?? m} ${y}`;
+  const [y, m, d] = period.split("-").map(Number);
+  const month = MONTH_NAMES[(m ?? 1) - 1] ?? String(m);
+  return `week ending Fri, ${month.slice(0, 3)} ${d}, ${y}`;
+}
+
+/** Cashback a customer has earned and not yet been paid: entries still
+ * Accruing (this week) or Accrued (their week has closed, the Friday
+ * payout has not run yet). Earned cashback is the customer's money: a
+ * closure payout includes it (user, 2026-12-05) and it is never
+ * forfeited. */
+export function accruedCashback(
+  entries: Pick<CashbackEntry, "customerId" | "status" | "amount">[],
+  customerId: string,
+): number {
+  const total = entries
+    .filter(
+      (e) => e.customerId === customerId && (e.status === "Accruing" || e.status === "Accrued"),
+    )
+    .reduce((s, e) => s + e.amount, 0);
+  return Math.round(total * 100) / 100;
+}
+
+/** Interest accrued for a customer, owed on top of the account
+ * balances at closure (user, 2026-12-05: interest earned up to the
+ * closure date is paid out, not kept). Demo definition: interest is
+ * credited monthly in arrears as Interest transactions, so the accrued
+ * figure is the customer's Interest credits in their most recent
+ * credit month, counting only credits posted after any earlier
+ * closure payout (a payout settles the interest it included, and a
+ * later closure must never pay the same interest twice). In
+ * production this is the core banking system's accrued-interest
+ * figure at the closure date. */
+export function accruedInterest(
+  transactions: Pick<
+    Transaction,
+    | "customerId"
+    | "transactionType"
+    | "status"
+    | "direction"
+    | "amount"
+    | "timestamp"
+    | "description"
+  >[],
+  customerId: string,
+): number {
+  const mine = transactions.filter((t) => t.customerId === customerId);
+  const lastPayoutAt = mine
+    .filter((t) => t.description.startsWith("Account closure payout"))
+    .reduce<string | null>(
+      (max, t) => (max === null || t.timestamp > max ? t.timestamp : max),
+      null,
+    );
+  const credits = mine.filter(
+    (t) =>
+      t.transactionType === "Interest" &&
+      t.status === "Completed" &&
+      t.direction === "credit" &&
+      (!lastPayoutAt || t.timestamp > lastPayoutAt),
+  );
+  if (!credits.length) return 0;
+  const latestMonth = credits.reduce(
+    (m, t) => (t.timestamp.slice(0, 7) > m ? t.timestamp.slice(0, 7) : m),
+    "",
+  );
+  const total = credits
+    .filter((t) => t.timestamp.slice(0, 7) === latestMonth)
+    .reduce((s, t) => s + t.amount, 0);
+  return Math.round(total * 100) / 100;
+}
+
+/** Everything a closure pays out: the payable account balances plus
+ * the interest and cashback accrued up to the closure (user,
+ * 2026-12-05). Every closure guard (the send-payout check, the step 3
+ * lock, the zero-payout skip) uses this one total so they can never
+ * disagree about what is owed. */
+export function closurePayableTotal(
+  state: Pick<DB, "accounts" | "transactions" | "cashbackEntries">,
+  customerId: string,
+): number {
+  const total =
+    payableBalance(state.accounts, customerId) +
+    accruedInterest(state.transactions, customerId) +
+    accruedCashback(state.cashbackEntries, customerId);
+  return Math.round(total * 100) / 100;
 }

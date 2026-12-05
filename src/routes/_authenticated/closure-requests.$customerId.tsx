@@ -4,7 +4,12 @@ import { useState } from "react";
 import { ArrowLeft } from "lucide-react";
 import { useDB } from "@/services/store";
 import { operations } from "@/services/api";
-import { closureBalanceSnapshot, payableBalance } from "@/services/rules";
+import {
+  accruedCashback,
+  accruedInterest,
+  closureBalanceSnapshot,
+  closurePayableTotal,
+} from "@/services/rules";
 import { can } from "@/services/permissions";
 import { Avatar, EmptyState, KV, NoAccess, Panel, run, usePermission } from "@/components/common";
 import { StatusBadge, PlanBadge } from "@/components/status/StatusBadge";
@@ -99,15 +104,25 @@ function ClosureRequestDetail() {
 
   const sub = db.subscriptions.find((s) => s.customerId === c.id);
   const live = closureBalanceSnapshot(db.accounts, db.goals, c.id);
+  // What the customer is owed is the balances plus the interest and
+  // cashback accrued up to the closure (user, 2026-12-05); the payout
+  // pays all of it.
+  const liveInterest = accruedInterest(db.transactions, c.id);
+  const liveCashback = accruedCashback(db.cashbackEntries, c.id);
+  const liveOwed = Math.round((live.total + liveInterest + liveCashback) * 100) / 100;
+  const owedAtRequest =
+    Math.round(
+      (req.balances.total + (req.interestAccrued ?? 0) + (req.cashbackAccrued ?? 0)) * 100,
+    ) / 100;
   const open = req.status === "Pending" || req.status === "In Progress";
   const payoutSent = !!req.payoutSentAt;
   // Step 3 only becomes current once the payout has been sent in
-  // step 2 (or when there is no balance to pay out at all).
+  // step 2 (or when there is nothing to pay out at all).
   const step =
     req.status === "Pending"
       ? 1
       : req.status === "In Progress"
-        ? payoutSent || payableBalance(db.accounts, c.id) < 0.01
+        ? payoutSent || closurePayableTotal(db, c.id) < 0.01
           ? 3
           : 2
         : 3;
@@ -116,11 +131,12 @@ function ClosureRequestDetail() {
   const employees = db.employees.filter(
     (e) => e.status === "Active" && can(e.role, "customers.lifecycle"),
   );
-  // A zero balance needs no Interac payout at all: the payout step
-  // becomes a simple confirmation that nothing will be sent. The check
-  // uses payableBalance, the same definition the service enforces for
-  // the None method, not the display snapshot.
-  const zeroBalance = payableBalance(db.accounts, c.id) < 0.01;
+  // A closure with nothing owed needs no Interac payout at all: the
+  // payout step becomes a simple confirmation that nothing will be
+  // sent. The check uses closurePayableTotal (balances plus accrued
+  // interest and cashback), the same definition the service enforces
+  // for the None method, not the display snapshot.
+  const zeroBalance = closurePayableTotal(db, c.id) < 0.01;
   const balancesMoved =
     Math.abs(live.total - req.balances.total) > 0.009 ||
     Math.abs(live.smartSpend - req.balances.smartSpend) > 0.009 ||
@@ -163,7 +179,7 @@ function ClosureRequestDetail() {
           <strong>Processed{req.resolvedAt ? ` on ${fmtDate(req.resolvedAt)}` : ""}</strong>
           {req.resolvedBy ? ` by ${L.empName(req.resolvedBy)}` : ""}.{" "}
           {req.processingMethod === "None" ? (
-            <>No payout was needed: the balance was zero. </>
+            <>No payout was needed: nothing was owed. </>
           ) : c.closure && c.closure.payoutAmount > 0 ? (
             <>
               {fmtMoney(c.closure.payoutAmount)} was paid out by Interac to {c.closure.payoutEmail}
@@ -232,6 +248,24 @@ function ClosureRequestDetail() {
               ],
             ]}
           />
+          {/* The payout composition (user, 2026-12-05): on top of the
+              balances, the customer is owed the interest and cashback
+              they had earned when they asked. Both are paid out, never
+              forfeited, and both are recomputed live at step 2. */}
+          <div className="mt-5 border-t pt-5">
+            <KV
+              cols={3}
+              items={[
+                ["Interest accrued, when requested", fmtMoney(req.interestAccrued ?? 0)],
+                ["Cashback accrued, when requested", fmtMoney(req.cashbackAccrued ?? 0)],
+                ["Total to pay out, when requested", fmtMoney(owedAtRequest)],
+              ]}
+            />
+            <p className="mt-3 text-[13px] text-muted-foreground">
+              The payout pays the balances plus the interest and cashback earned up to the closure.
+              Earned interest and cashback are the customer's money and are never forfeited.
+            </p>
+          </div>
         </Panel>
 
         <Panel
@@ -345,6 +379,13 @@ function ClosureRequestDetail() {
               <strong>Payout sent.</strong> {fmtMoney(req.payoutAmount ?? 0)} was sent by Interac to{" "}
               {req.payoutEmail} on {fmtDateTime(req.payoutSentAt!)} by {L.empName(req.payoutSentBy)}{" "}
               (reference {req.payoutReference}).{" "}
+              {req.payoutInterest || req.payoutCashback ? (
+                <>
+                  It included {fmtMoney(req.payoutInterest ?? 0)} of interest accrued and{" "}
+                  {fmtMoney(req.payoutCashback ?? 0)} of cashback accrued on top of the
+                  balances.{" "}
+                </>
+              ) : null}
               {req.payoutSecurityAnswer ? (
                 <>
                   A security answer was set for the customer to deposit it:{" "}
@@ -358,13 +399,14 @@ function ClosureRequestDetail() {
           ) : zeroBalance ? (
             <div className="space-y-3">
               <p className="text-[13px]">
-                The balance is <strong>$0.00</strong>, so there is no Interac payout for this
-                closure and nothing to prepare here. Step 3 just confirms the closure.
+                Nothing is owed: no balance, no accrued interest and no accrued cashback, so there
+                is no Interac payout for this closure and nothing to prepare here. Step 3 just
+                confirms the closure.
               </p>
-              {req.balances.total > 0 && (
+              {owedAtRequest > 0 && (
                 <p className="text-[13px] text-warning">
-                  The customer had {fmtMoney(req.balances.total)} when they asked; the balance has
-                  since gone to zero, so no payout is due.
+                  The customer was owed {fmtMoney(owedAtRequest)} when they asked; nothing is owed
+                  now, so no payout is due.
                 </p>
               )}
             </div>
@@ -375,7 +417,9 @@ function ClosureRequestDetail() {
                 items={[
                   ["Smart Spend, now", fmtMoney(live.smartSpend)],
                   ["Sense Save, now", fmtMoney(live.senseSave)],
-                  ["Total to pay out, now", fmtMoney(live.total)],
+                  ["Interest accrued, now", fmtMoney(liveInterest)],
+                  ["Cashback accrued, now", fmtMoney(liveCashback)],
+                  ["Total to pay out, now", fmtMoney(liveOwed)],
                 ]}
               />
               {balancesMoved && (
@@ -418,7 +462,7 @@ function ClosureRequestDetail() {
                 <ActionDialog
                   trigger={<Button>Process payout</Button>}
                   title="Send the closure payout"
-                  description={`This sends ${fmtMoney(live.total)} by Interac to ${payoutEmail || req.payoutEmail} now${securityAnswer.trim() ? ", with the security answer you set" : ""}. The account is not closed yet: step 3 completes the closure once the payout has been sent, and the payout cannot be sent twice.`}
+                  description={`This sends ${fmtMoney(liveOwed)} by Interac to ${payoutEmail || req.payoutEmail} now: the balances plus ${fmtMoney(liveInterest)} of interest accrued and ${fmtMoney(liveCashback)} of cashback accrued${securityAnswer.trim() ? ", with the security answer you set" : ""}. The account is not closed yet: step 3 completes the closure once the payout has been sent, and the payout cannot be sent twice.`}
                   confirmLabel="Process payout"
                   onConfirm={() =>
                     operations.sendClosurePayout(c.id, {
@@ -459,7 +503,7 @@ function ClosureRequestDetail() {
           ) : zeroBalance ? (
             <div className="space-y-4">
               <p className="text-[13px]">
-                There is no balance to pay out. Confirming closes the savings goals, cancels the{" "}
+                There is nothing to pay out. Confirming closes the savings goals, cancels the{" "}
                 {sub?.plan ?? "current"} subscription with no refund, inactivates every card and
                 closes the account. This runs once and cannot be repeated.
               </p>
@@ -467,7 +511,7 @@ function ClosureRequestDetail() {
                 <ActionDialog
                   trigger={<Button variant="destructive">Confirm closure</Button>}
                   title="Confirm the closure"
-                  description="No Interac payout will be sent, because the balance is zero. The account closes in this step, and the request cannot be processed again."
+                  description="No Interac payout will be sent, because nothing is owed: no balance, no accrued interest and no accrued cashback. The account closes in this step, and the request cannot be processed again."
                   confirmLabel="Confirm closure"
                   destructive
                   onConfirm={() => operations.processClosureRequest(c.id)}
@@ -480,6 +524,12 @@ function ClosureRequestDetail() {
               <p className="text-[13px]">
                 The payout has been sent: <strong>{fmtMoney(req.payoutAmount ?? 0)}</strong> by
                 Interac to <strong>{req.payoutEmail}</strong> (reference {req.payoutReference}).
+                {req.payoutInterest || req.payoutCashback ? (
+                  <>
+                    It included {fmtMoney(req.payoutInterest ?? 0)} of interest accrued and{" "}
+                    {fmtMoney(req.payoutCashback ?? 0)} of cashback accrued.{" "}
+                  </>
+                ) : null}
                 Completing closes the savings goals, cancels the {sub?.plan ?? "current"}{" "}
                 subscription with no refund, inactivates every card and closes the account. This
                 runs once and cannot be repeated.
@@ -499,8 +549,9 @@ function ClosureRequestDetail() {
           ) : (
             <div className="space-y-4">
               <p className="text-[13px] text-muted-foreground">
-                This step unlocks once the payout has been sent in step 2. The balance of{" "}
-                {fmtMoney(live.total)} has to go out by Interac before the account can close.
+                This step unlocks once the payout has been sent in step 2. The {fmtMoney(liveOwed)}{" "}
+                owed (balances, accrued interest and accrued cashback) has to go out by Interac
+                before the account can close.
               </p>
               <Button variant="destructive" disabled>
                 Process closure

@@ -1,6 +1,6 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
-import { BadgePercent, CalendarClock, Coins, HandCoins, Undo2, Users } from "lucide-react";
+import { BadgePercent, CalendarClock, Coins, HandCoins, Users } from "lucide-react";
 import { useDB } from "@/services/store";
 import { operations } from "@/services/api";
 import { cashbackSummary } from "@/services/selectors";
@@ -21,7 +21,7 @@ export const Route = createFileRoute("/_authenticated/cashback")({
       { title: "Cashback | Renda Admin" },
       {
         name: "description",
-        content: "Cashback accrued on customer card purchases and the month-end payout runs.",
+        content: "Cashback accrued on customer card purchases and the Friday payout runs.",
       },
       { property: "og:title", content: "Cashback | Renda Admin" },
       { property: "og:description", content: "Cashback accruals and payouts." },
@@ -35,7 +35,6 @@ interface CustomerRow {
   awaiting: number;
   accruing: number;
   paidTotal: number;
-  forfeited: number;
   lastPaidAt: string | null;
 }
 
@@ -61,9 +60,9 @@ function CashbackPage() {
       icon: CalendarClock,
     },
     {
-      label: "Accruing this month",
+      label: "Accruing this week",
       value: fmtMoney(s.accruingTotal),
-      note: `${s.accruingEntries} entries so far; the month closes before it can be paid`,
+      note: `${s.accruingEntries} entries so far; the week closes on Friday before it can be paid`,
       icon: Coins,
     },
     {
@@ -80,20 +79,6 @@ function CashbackPage() {
       note: `Everyday earns ${CASHBACK_RATE_PCT.Everyday}% and Plus earns ${CASHBACK_RATE_PCT.Plus}% on card purchases`,
       icon: Users,
     },
-    ...(s.forfeitedTotal > 0
-      ? [
-          {
-            label: "Forfeited on closure",
-            value: fmtMoney(s.forfeitedTotal),
-            note: `${s.forfeitedEntries} entries returned to Renda when accounts closed`,
-            icon: Undo2,
-            // A fifth tile wraps under the four standard ones; span
-            // the full row so it reads as a deliberate strip, not a
-            // leftover quarter tile (UI audit, 2026-11-30).
-            className: "sm:col-span-2 xl:col-span-4",
-          },
-        ]
-      : []),
   ];
 
   const customerRows: CustomerRow[] = s.byCustomer.filter((r) => {
@@ -129,7 +114,7 @@ function CashbackPage() {
     },
     {
       key: "accruing",
-      header: "Accruing this month",
+      header: "Accruing this week",
       className: "align-top",
       cell: (r) => (r.accruing > 0 ? fmtMoney(r.accruing) : "None"),
       sort: (r) => r.accruing,
@@ -140,13 +125,6 @@ function CashbackPage() {
       className: "align-top",
       cell: (r) => (r.paidTotal > 0 ? fmtMoney(r.paidTotal) : "None"),
       sort: (r) => r.paidTotal,
-    },
-    {
-      key: "forfeited",
-      header: "Forfeited on closure",
-      className: "align-top",
-      cell: (r) => (r.forfeited > 0 ? fmtMoney(r.forfeited) : "None"),
-      sort: (r) => r.forfeited,
     },
     {
       key: "last",
@@ -220,7 +198,7 @@ function CashbackPage() {
     },
     {
       key: "period",
-      header: "Period",
+      header: "Payout week",
       className: "align-top",
       cell: (e) => cashbackPeriodLabel(e.period),
       sort: (e) => e.period,
@@ -238,7 +216,7 @@ function CashbackPage() {
     <>
       <PageHeader
         title="Cashback"
-        subtitle="Cashback accrues on card purchases through the month and is paid into Smart Spend in one payout at month end. Rates are set by the program, not in this admin. Cashback that is still unpaid when an account closes is forfeited to Renda and is never paid out."
+        subtitle="Cashback accrues on card purchases through the week and is paid into Smart Spend in one payout every Friday. Rates are set by the program, not in this admin. Cashback still unpaid when an account closes is paid out to the customer as part of the closure payout; it is never forfeited."
       />
       <div className="mb-8 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {stats.map((k) => (
@@ -256,7 +234,7 @@ function CashbackPage() {
         ))}
       </div>
 
-      <Panel title="Month-end payout" className="mb-6">
+      <Panel title="Friday payout" className="mb-6">
         {s.awaitingEntries > 0 ? (
           <div className="flex flex-wrap items-center justify-between gap-4">
             <p className="max-w-2xl text-[14px]">
@@ -268,8 +246,8 @@ function CashbackPage() {
             {canPayOut ? (
               <ActionDialog
                 trigger={<Button>Run payout for {awaitingText}</Button>}
-                title="Run the month-end cashback payout"
-                description={`This pays ${fmtMoney(s.awaitingTotal)} of accrued cashback from ${awaitingText} into the Smart Spend accounts of ${s.awaitingCustomers} customers, as one credit each. Entries still accruing this month are not included. This cannot be undone from the admin.`}
+                title="Run the Friday cashback payout"
+                description={`This pays ${fmtMoney(s.awaitingTotal)} of accrued cashback from ${awaitingText} into the Smart Spend accounts of ${s.awaitingCustomers} customers, as one credit each. Entries still accruing this week are not included. This cannot be undone from the admin.`}
                 confirmLabel="Run payout"
                 onConfirm={() => operations.runCashbackPayout()}
                 success="Cashback payout complete"
@@ -282,8 +260,8 @@ function CashbackPage() {
           </div>
         ) : (
           <p className="text-[14px] text-muted-foreground">
-            Nothing is waiting to be paid. Cashback from the current month is still accruing and
-            becomes payable when the month closes.
+            Nothing is waiting to be paid. Cashback from the current week is still accruing and
+            becomes payable when the week closes on Friday.
             {s.lastRun
               ? ` The last payout ran on ${fmtDateTime(s.lastRun.runAt)} (${s.lastRun.reference}).`
               : ""}

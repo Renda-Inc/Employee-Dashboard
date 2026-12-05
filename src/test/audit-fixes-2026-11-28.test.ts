@@ -10,7 +10,7 @@ import { localOperations, syncDirectory } from "@/services/actions";
 import { getState } from "@/services/store";
 import { EMPLOYEES } from "@/data/demo/seed";
 import { attentionQueue } from "@/services/selectors";
-import { payableBalance as payable } from "@/services/rules";
+import { closurePayableTotal, payableBalance as payable } from "@/services/rules";
 
 const asAdmin = () => syncDirectory("emp_01", EMPLOYEES);
 const cust = (id: string) => getState().customers.find((c) => c.id === id)!;
@@ -33,7 +33,7 @@ const closeViaRequest = async (customerId: string, note: string) => {
   }
   if (
     !cust(customerId).closureRequest!.payoutSentAt &&
-    payable(getState().accounts, customerId) > 0.009
+    closurePayableTotal(getState(), customerId) > 0.009
   ) {
     await localOperations.sendClosurePayout(customerId, {
       payoutEmail: cust(customerId).closureRequest!.payoutEmail,
@@ -57,7 +57,8 @@ describe("audit fixes 2026-11-28", () => {
   it("completing a closure adopts the step-2 payout into the closure record", async () => {
     asAdmin();
     const owen = getState().customers.find((c) => c.firstName === "Owen")!;
-    const due = payable(getState().accounts, owen.id);
+    // Owed = balances plus accrued interest and cashback (user, 2026-12-05).
+    const due = closurePayableTotal(getState(), owen.id);
     expect(due).toBeGreaterThan(0);
     await localOperations.assignClosureRequest(owen.id, "emp_01", "");
     await localOperations.sendClosurePayout(owen.id, {
@@ -127,7 +128,7 @@ describe("audit fixes 2026-11-28", () => {
     asAdmin();
     const lea = getState().customers.find((c) => c.firstName === "Léa")!;
     expect(lea.closureRequest?.status).toBe("In Progress");
-    const due = payable(getState().accounts, lea.id);
+    const due = closurePayableTotal(getState(), lea.id);
     expect(due).toBeGreaterThan(0);
     await localOperations.sendClosurePayout(lea.id, {
       payoutEmail: lea.closureRequest!.payoutEmail,

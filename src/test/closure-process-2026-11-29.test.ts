@@ -9,7 +9,7 @@ import { describe, expect, it } from "vitest";
 import { localOperations, syncDirectory } from "@/services/actions";
 import { getState } from "@/services/store";
 import { EMPLOYEES } from "@/data/demo/seed";
-import { payableBalance as payable } from "@/services/rules";
+import { closurePayableTotal, payableBalance as payable } from "@/services/rules";
 
 const asCompliance = () => syncDirectory("emp_04", EMPLOYEES);
 const asAdmin = () => syncDirectory("emp_01", EMPLOYEES);
@@ -66,7 +66,8 @@ describe("closure process 2026-11-29", () => {
   it("an employee-initiated request processes end to end and closes under its own reason", async () => {
     asAdmin();
     const t = tyler();
-    const due = payable(getState().accounts, t.id);
+    // Owed = balances plus accrued interest and cashback (user, 2026-12-05).
+    const due = closurePayableTotal(getState(), t.id);
     await localOperations.assignClosureRequest(t.id, "emp_01", "");
     if (due > 0.009) {
       await localOperations.sendClosurePayout(t.id, {

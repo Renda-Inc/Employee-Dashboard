@@ -1,13 +1,14 @@
-// Cashback month-end payout (user, 2026-11-28): one run pays every
-// accrued (closed-month) entry into Smart Spend, marks the entries
-// Paid with the run reference, and cannot be run twice. Entries still
-// accruing in the current month are never paid early.
+// Cashback Friday payout (user, 2026-11-28; weekly timing, user
+// 2026-12-05): one run pays every accrued (closed-week) entry into
+// Smart Spend, marks the entries Paid with the run reference, and
+// cannot be run twice. Entries still accruing in the current week are
+// never paid early.
 import { describe, expect, it } from "vitest";
 import { localOperations, syncDirectory } from "@/services/actions";
 import { getState } from "@/services/store";
 import { EMPLOYEES } from "@/data/demo/seed";
 
-describe("cashback month-end payout", () => {
+describe("cashback Friday payout", () => {
   it("pays accrued entries once, credits Smart Spend, leaves accruing entries alone", async () => {
     syncDirectory("emp_01", EMPLOYEES);
     const before = getState();
@@ -28,7 +29,7 @@ describe("cashback month-end payout", () => {
     const after = getState();
     expect(after.cashbackEntries.filter((e) => e.status === "Accrued").length).toBe(0);
     const paidNow = after.cashbackEntries.filter(
-      (e) => e.status === "Paid" && e.payoutReference === "CB-2026-09",
+      (e) => e.status === "Paid" && e.payoutReference === "CB-2026-10-23",
     );
     expect(paidNow.length).toBe(accrued.length);
     expect(after.cashbackEntries.filter((e) => e.status === "Accruing").length).toBe(
@@ -41,7 +42,7 @@ describe("cashback month-end payout", () => {
     );
     expect(payoutTxn?.amount).toBeCloseTo(due, 2);
     expect(payoutTxn?.direction).toBe("credit");
-    const runRecord = after.cashbackPayoutRuns.find((r) => r.reference === "CB-2026-09");
+    const runRecord = after.cashbackPayoutRuns.find((r) => r.reference === "CB-2026-10-23");
     expect(runRecord?.entryCount).toBe(accrued.length);
 
     await expect(localOperations.runCashbackPayout()).rejects.toThrow(/no accrued cashback/i);

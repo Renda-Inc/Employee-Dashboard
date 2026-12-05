@@ -135,11 +135,19 @@ function ClosureRequests() {
     },
     {
       key: "total",
-      header: "Balance at request",
+      header: "Owed at request",
       className: "align-top",
-      cell: (c) =>
-        c.closureRequest!.balances.total > 0 ? fmtMoney(c.closureRequest!.balances.total) : "None",
-      sort: (c) => c.closureRequest!.balances.total,
+      // Balances plus the interest and cashback accrued when the
+      // request was made (user, 2026-12-05): the full payout figure.
+      cell: (c) => {
+        const r = c.closureRequest!;
+        const owed = r.balances.total + (r.interestAccrued ?? 0) + (r.cashbackAccrued ?? 0);
+        return owed > 0 ? fmtMoney(owed) : "None";
+      },
+      sort: (c) => {
+        const r = c.closureRequest!;
+        return r.balances.total + (r.interestAccrued ?? 0) + (r.cashbackAccrued ?? 0);
+      },
     },
     {
       key: "email",

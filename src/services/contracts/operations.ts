@@ -179,7 +179,7 @@ export interface OperationsService {
   downgradeForNonPayment(customerId: string): Promise<void>;
   /** Returns the new card ID. */
   recordCardSelection(customerId: string, design: CardDesign): Promise<string>;
-  /** Month-end cashback payout: pays every accrued (closed-month)
+  /** Friday cashback payout: pays every accrued (closed-week)
    * cashback entry into the customer's Smart Spend, one credit per
    * customer, and records the run. Rejects when nothing is accrued,
    * so a payout can never be duplicated. */

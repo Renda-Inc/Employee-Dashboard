@@ -27,15 +27,17 @@ import {
 import { can, PermissionError, RuleError, type Permission } from "./permissions";
 import {
   activationBlocker,
+  accruedCashback,
+  accruedInterest,
   addMonths,
   batchIneligibility,
   billingDowngradeDue,
   cashbackPeriodLabel,
   CLOSURE_REASONS,
   closureBalanceSnapshot,
+  closurePayableTotal,
   FREEZE_REASONS,
   HOLD_REASONS,
-  payableBalance,
   PLAN_PRICES,
   REACTIVATION_WINDOW_DAYS,
   reactivationAvailable,
@@ -393,14 +395,25 @@ function sendInteracPayout(
   d: DB,
   customerId: string,
   payoutEmail: string,
-): { total: number; reference: string } | null {
+): { total: number; reference: string; interest: number; cashback: number } | null {
   const payable = d.accounts.filter(
     (a) =>
       a.customerId === customerId &&
       (a.accountStatus === "Active" || a.accountStatus === "Restricted") &&
       (a.availableBalance ?? 0) > 0,
   );
-  const total = payable.reduce((sum, a) => sum + (a.availableBalance ?? 0), 0);
+  const balanceTotal = payable.reduce((sum, a) => sum + (a.availableBalance ?? 0), 0);
+  // The payout also settles what the customer has earned and not yet
+  // been paid (user, 2026-12-05): interest accrued up to the closure
+  // and cashback accrued in the current and closed weeks. Earned
+  // interest and cashback are the customer's money and are never
+  // forfeited; they ride the same Interac transfer as the balances.
+  const interest = accruedInterest(d.transactions, customerId);
+  const unpaidEntries = d.cashbackEntries.filter(
+    (e) => e.customerId === customerId && (e.status === "Accruing" || e.status === "Accrued"),
+  );
+  const cashback = Math.round(unpaidEntries.reduce((s, e) => s + e.amount, 0) * 100) / 100;
+  const total = Math.round((balanceTotal + interest + cashback) * 100) / 100;
   if (total <= 0) return null;
   // Simulated processor references (demo only: a real Interac reference
   // comes from the processor, server-side). Re-rolled until unique so
@@ -416,6 +429,12 @@ function sendInteracPayout(
     ref = `TR-${Math.floor(510000 + Math.random() * 389999)}`;
   } while (usedTx.has(ref));
   const transferId = uid("trf");
+  const saveAcc =
+    payable.find((a) => a.accountType === "Sense Save") ??
+    d.accounts.find((a) => a.customerId === customerId && a.accountType === "Sense Save");
+  const spendAcc =
+    payable.find((a) => a.accountType === "Smart Spend") ??
+    d.accounts.find((a) => a.customerId === customerId && a.accountType === "Smart Spend");
   d.transfers.unshift({
     id: transferId,
     transferType: "Interac",
@@ -423,8 +442,8 @@ function sendInteracPayout(
     recipientCustomerId: null,
     direction: "Outgoing",
     counterpartyLabel: `Closure payout to ${payoutEmail}`,
-    sourceAccountId: payable[0].id,
-    amount: Math.round(total * 100) / 100,
+    sourceAccountId: payable[0]?.id ?? saveAcc?.id ?? spendAcc?.id ?? "",
+    amount: total,
     currency: "CAD",
     status: "Completed",
     createdAt: now(),
@@ -456,7 +475,41 @@ function sendInteracPayout(
     acc.availableBalance = 0;
     acc.ledgerBalance = 0;
   }
-  return { total: Math.round(total * 100) / 100, reference };
+  // The earned components ride the same transfer as their own line
+  // items: they were never part of the account balances, so they are
+  // recorded against the account they accrued on without changing any
+  // balance. The cashback entries themselves flip to Paid against this
+  // payout's reference, which is what stops them being paid twice.
+  const component = (accountId: string, description: string, amount: number) =>
+    d.transactions.unshift({
+      id: uid("txn"),
+      customerId,
+      accountId,
+      transactionReference: ref,
+      transactionType: "Interac Sent",
+      description,
+      direction: "debit",
+      amount,
+      currency: "CAD",
+      status: "Completed",
+      timestamp: now(),
+      completedAt: now(),
+      providerReference: reference,
+      paymentRail: "Interac",
+      transferId,
+      notes: [],
+    });
+  if (interest > 0 && saveAcc)
+    component(saveAcc.id, "Account closure payout: interest accrued", interest);
+  if (cashback > 0 && spendAcc)
+    component(spendAcc.id, "Account closure payout: cashback accrued", cashback);
+  for (const e of unpaidEntries) {
+    const entry = d.cashbackEntries.find((y) => y.id === e.id)!;
+    entry.status = "Paid";
+    entry.paidAt = now();
+    entry.payoutReference = reference;
+  }
+  return { total, reference, interest, cashback };
 }
 
 /** Starts an employee-initiated closure (product rule, user,
@@ -505,6 +558,10 @@ function createClosureRequest(customerId: string, input: { reason: string; note:
       feedback: "",
       payoutEmail: x.email,
       balances: snapshot,
+      interestAccrued: accruedInterest(db.transactions, customerId),
+      cashbackAccrued: accruedCashback(db.cashbackEntries, customerId),
+      payoutInterest: null,
+      payoutCashback: null,
       status: "Pending",
       assignedTo: null,
       assignedAt: null,
@@ -589,10 +646,14 @@ function closeCustomer(
       (a.availableBalance ?? 0) > 0,
   );
   const total = payable.reduce((sum, a) => sum + (a.availableBalance ?? 0), 0);
+  // What the customer is owed is the balances plus accrued interest
+  // and cashback (user, 2026-12-05); the email gate follows the full
+  // amount, not just the balances.
+  const owedTotal = closurePayableTotal(db, customerId);
   const payoutEmail = input.payoutEmail.trim() || c.email;
-  if (total > 0 && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(payoutEmail))
+  if (owedTotal > 0 && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(payoutEmail))
     throw new RuleError(
-      "A valid Interac email is required to pay out the remaining balance before closing.",
+      "A valid Interac email is required to pay out what the customer is owed before closing.",
     );
   // A payout already sent in step 2 of an open closure request is
   // adopted into the closure record (amount, email, reference), even
@@ -626,6 +687,7 @@ function closeCustomer(
     } else if (total > 0) {
       const sent = sendInteracPayout(d, customerId, payoutEmail);
       payoutReference = sent?.reference ?? null;
+      if (sent) paidTotal = sent.total;
     }
     // Record every account's status as it stands, so a reactivation
     // can restore each account to its last known status.
@@ -648,13 +710,21 @@ function closeCustomer(
         goalsClosed += 1;
       }
     }
-    // Cashback forfeiture (user, 2026-11-29, revisiting the parked
-    // item): unpaid cashback is forfeited when the account closes.
-    // It returns to the company, is never paid out afterwards, and
-    // the Cashback screen shows the customer at zero.
+    // Cashback is settled by the closure payout, never forfeited
+    // (user, 2026-12-05, reversing the 2026-11-29 forfeiture policy):
+    // the payout already flipped the customer's unpaid entries to
+    // Paid. Anything still open here (cashback earned between the
+    // payout and this completion) is marked Paid against the closure
+    // payout as a backstop, so no earned cashback is ever left
+    // dangling on a closed customer; in production the payout is
+    // computed at completion and includes everything accrued to that
+    // moment.
     for (const e of d.cashbackEntries) {
-      if (e.customerId === customerId && (e.status === "Accruing" || e.status === "Accrued"))
-        e.status = "Forfeited";
+      if (e.customerId === customerId && (e.status === "Accruing" || e.status === "Accrued")) {
+        e.status = "Paid";
+        e.paidAt = now();
+        e.payoutReference = payoutReference;
+      }
     }
     const sub = d.subscriptions.find((s) => s.customerId === customerId);
     if (sub && sub.subscriptionStatus !== "Canceled") {
@@ -858,9 +928,9 @@ function sendClosurePayout(
     throw new RuleError(
       "The security answer needs at least 3 characters, or leave it empty for a customer with autodeposit.",
     );
-  if (payableBalance(getState().accounts, customerId) <= 0.009)
+  if (closurePayableTotal(getState(), customerId) <= 0.009)
     throw new RuleError(
-      "There is no balance to pay out. A zero-balance closure skips this step: complete it in step 3.",
+      "There is no balance to pay out: no account balance, no accrued interest and no accrued cashback. A closure with nothing owed skips this step: complete it in step 3.",
     );
   setState((d) => {
     const x = d.customers.find((y) => y.id === customerId)!;
@@ -873,6 +943,8 @@ function sendClosurePayout(
       payoutSentAt: now(),
       payoutSentBy: d.currentEmployeeId,
       payoutAmount: sent.total,
+      payoutInterest: sent.interest,
+      payoutCashback: sent.cashback,
       payoutReference: sent.reference,
       payoutSecurityAnswer: securityAnswer || null,
     };
@@ -886,6 +958,9 @@ function sendClosurePayout(
       outcome: "Success",
       details:
         `Closure payout of $${sent.total.toFixed(2)} sent by Interac to ${payoutEmail} (reference ${sent.reference})` +
+        (sent.interest > 0 || sent.cashback > 0
+          ? `, including $${sent.interest.toFixed(2)} of interest accrued and $${sent.cashback.toFixed(2)} of cashback accrued`
+          : "") +
         (securityAnswer
           ? ", with a security answer set for a customer without autodeposit"
           : ", no security answer (autodeposit)") +
@@ -930,13 +1005,14 @@ function processClosureRequest(customerId: string) {
   if (req.status === "Pending")
     throw new RuleError("Assign the request in step 1 before completing the closure.");
   if (c.customerStatus === "Closed") throw new RuleError("This customer is already closed.");
-  // The payout goes first (user, 2026-11-28): while a balance is still
-  // payable and no payout has been sent, step 3 stays locked. A zero
-  // balance needs no payout at all and completes straight away.
-  const livePayable = payableBalance(getState().accounts, customerId);
+  // The payout goes first (user, 2026-11-28): while anything is still
+  // owed (balance, accrued interest or accrued cashback) and no payout
+  // has been sent, step 3 stays locked. A closure with nothing owed
+  // needs no payout at all and completes straight away.
+  const livePayable = closurePayableTotal(getState(), customerId);
   if (!req.payoutSentAt && livePayable > 0.009)
     throw new RuleError(
-      "Send the payout in step 2 before completing the closure. The closure stays locked until the balance has been paid out by Interac.",
+      "Send the payout in step 2 before completing the closure. The closure stays locked until what the customer is owed has been paid out by Interac.",
     );
   const employeeInitiated = req.initiatedBy === "Employee";
   const initiatorName = req.initiatedByEmployeeId
@@ -950,8 +1026,11 @@ function processClosureRequest(customerId: string) {
     (req.feedback ? ` Feedback: "${req.feedback}"` : "") +
     (employeeInitiated && req.note ? ` Closure note: "${req.note}"` : "") +
     (req.payoutSentAt
-      ? ` Payout of $${(req.payoutAmount ?? 0).toFixed(2)} sent by Interac to ${req.payoutEmail} in step 2 (reference ${req.payoutReference ?? "recorded"}).`
-      : " No payout was needed: the balance was zero when the closure was processed.");
+      ? ` Payout of $${(req.payoutAmount ?? 0).toFixed(2)} sent by Interac to ${req.payoutEmail} in step 2 (reference ${req.payoutReference ?? "recorded"})` +
+        (req.payoutInterest || req.payoutCashback
+          ? `, including $${(req.payoutInterest ?? 0).toFixed(2)} of interest accrued and $${(req.payoutCashback ?? 0).toFixed(2)} of cashback accrued.`
+          : ".")
+      : " No payout was needed: nothing was owed when the closure was processed.");
   closeCustomer(
     customerId,
     {
@@ -3034,18 +3113,19 @@ function updateOperationalSettings(patch: Partial<OperationalSettings>) {
   });
 }
 
-/** Month-end cashback payout (post-launch feature, user 2026-11-28):
- * pays every Accrued entry into the customer's Smart Spend in one run.
+/** Friday cashback payout (post-launch feature, user 2026-11-28;
+ * weekly timing, user 2026-12-05): pays every Accrued entry (its
+ * accrual week has closed) into the customer's Smart Spend in one run.
  * One credit transaction per customer, the entries are marked Paid
  * with the run reference, and the run itself is recorded for the
- * Cashback screen. Entries still Accruing belong to the current month
+ * Cashback screen. Entries still Accruing belong to the current week
  * and are not touched, and a run with nothing accrued is rejected, so
  * a payout can never be duplicated by running it twice. Crediting an
  * account is a Banking Operations action (accounts.manage).
- * A closed customer is never paid (user, 2026-11-29): closure already
- * forfeits their entries, and any Accrued entries a closed customer
- * still holds (state saved before forfeiture existed) are forfeited
- * here instead of paid, so run totals count only money credited. */
+ * A closed customer is never paid by a run: their earned cashback was
+ * settled by their closure payout, so they hold no Accrued entries;
+ * any that somehow remain are excluded here untouched, never paid
+ * into a closed account and never forfeited. */
 function runCashbackPayout() {
   const db = getState();
   authorize(
@@ -3053,8 +3133,8 @@ function runCashbackPayout() {
     "Run cashback payout",
     "Cashback",
     "Cashback payout",
-    "month-end",
-    "Month-end cashback payout",
+    "friday",
+    "Friday cashback payout",
   );
   const closedIds = new Set(
     db.customers.filter((c) => c.customerStatus === "Closed").map((c) => c.id),
@@ -3064,16 +3144,13 @@ function runCashbackPayout() {
   );
   if (!due.length)
     throw new RuleError(
-      "There is no accrued cashback waiting to be paid. A payout can run once a month has closed and its cashback has accrued.",
+      "There is no accrued cashback waiting to be paid. A payout can run once a week has closed (on Friday) and its cashback has accrued.",
     );
   const periods = [...new Set(due.map((e) => e.period))].sort();
   const reference = `CB-${periods[periods.length - 1]}`;
   const periodText = periods.map(cashbackPeriodLabel).join(", ");
   const round2 = (n: number) => Math.round(n * 100) / 100;
   setState((d) => {
-    for (const e of d.cashbackEntries) {
-      if (e.status === "Accrued" && closedIds.has(e.customerId)) e.status = "Forfeited";
-    }
     const byCustomer = new Map<string, string[]>();
     for (const e of due) {
       const ids = byCustomer.get(e.customerId) ?? [];
