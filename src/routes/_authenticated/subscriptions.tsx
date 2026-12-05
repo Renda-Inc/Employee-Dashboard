@@ -153,7 +153,7 @@ function Subscriptions() {
                   ? "Records another failed retry. The plan stays on Plus and the fee stays outstanding until it is collected or the new billing date arrives."
                   : "Records a failed renewal charge. The plan stays on Plus, the fee becomes outstanding, and retries run until the new billing date, when the plan downgrades to Everyday if it is still unpaid."
               }
-              simulated="Demo billing outcome. No payment processor is contacted."
+              simulated="Simulated billing outcome. No payment processor is contacted."
               onConfirm={() => operations.recordRenewalAttempt(s.customerId, false)}
               success="Failed renewal attempt recorded"
             />
@@ -165,7 +165,7 @@ function Subscriptions() {
               }
               title="Record paid renewal charge"
               description="Collects the Plus fee from the customer's Smart Spend account and clears any outstanding fee. Fails if Smart Spend cannot cover the fee."
-              simulated="Demo billing outcome. The fee is posted against the demo ledger only."
+              simulated="Simulated billing outcome. The fee is posted against the preview ledger only."
               onConfirm={() => operations.recordRenewalAttempt(s.customerId, true)}
               success="Plus fee collected from Smart Spend"
             />

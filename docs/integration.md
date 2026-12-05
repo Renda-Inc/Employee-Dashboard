@@ -148,9 +148,8 @@ they are system or webhook events and must not be employee endpoints:
 
 - `OPEN_SIGN_IN` (`src/services/mock/auth.ts`): temporary testing
   mode. Set to `false` for strict mode long before launch.
-- The role switcher (`ROLE_SWITCHER` in `src/services/actions.ts`,
-  sidebar UI): a testing tool that lets an employee preview other
-  roles against the client-side service. Disable or delete it; no
+- The role switcher was removed on 2026-12-05 (it let an employee
+  preview other roles against the client-side service). No
   server-side equivalent may exist.
 - `resetDemoData` and `OperationsRepository`
   (`contracts/operations.ts`): demo dataset plumbing with no
@@ -170,7 +169,7 @@ they are system or webhook events and must not be employee endpoints:
       is public and cannot set security headers (no CSP); the real
       tool needs an authenticated, access-controlled host with a CSP
       and the usual security headers.
-- [ ] `OPEN_SIGN_IN = false`; role switcher disabled or removed;
+- [ ] `OPEN_SIGN_IN = false`; role switcher removed (done 2026-12-05);
       demo dataset and `resetDemoData` gone.
 - [ ] Real auth per above; audit log retained server-side with the
       demo's coverage (successes and denials).

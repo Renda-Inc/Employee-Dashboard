@@ -179,14 +179,14 @@ function VerificationCase() {
                     </Button>
                   }
                   title="Simulate issuance failure"
-                  simulated="Demo only. Records a simulated provider error response."
+                  simulated="Simulated. Records a provider error response."
                   onConfirm={() => operations.simulateIssuanceResult(c.id, false)}
                   success="Simulated failure recorded"
                 />
                 <ActionDialog
                   trigger={<Button size="sm">Simulate provider confirmation</Button>}
                   title="Simulate issuance confirmation"
-                  simulated="Demo only. Records a simulated successful provider response. No real account is opened."
+                  simulated="Simulated. Records a successful provider response. No real account is opened."
                   onConfirm={() => operations.simulateIssuanceResult(c.id, true)}
                   success="Accounts issued (simulated)"
                 />
@@ -315,8 +315,8 @@ function VerificationCase() {
             />
             <div className="mt-3">
               <SimulatedNote>
-                Provider responses in this demo are simulated. No identity provider or banking
-                system is connected.
+                Provider responses here are simulated. No identity provider or banking system is
+                connected.
               </SimulatedNote>
             </div>
           </Panel>

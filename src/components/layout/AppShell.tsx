@@ -31,7 +31,6 @@ import {
   ChevronDown,
   LogOut,
   UserRound,
-  FlaskConical,
   Check,
   Undo2,
   KeyRound,
@@ -41,13 +40,7 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useDB } from "@/services/store";
-import {
-  currentEmployee,
-  getRoleOverride,
-  realCurrentEmployee,
-  ROLE_SWITCHER,
-  setRoleOverride,
-} from "@/services/actions";
+import { currentEmployee } from "@/services/actions";
 import { operations } from "@/services/api";
 import { signOutEverywhere } from "@/services/directory";
 import {
@@ -174,77 +167,6 @@ function ProfileMenu({
   );
 }
 
-/** Temporary testing tool in the sidebar footer: preview the whole
- * admin as any role, to check what that role can see and do. Switching
- * applies the role override (services/actions.ts) and returns to the
- * Overview; the employee's real role and identity never change. */
-function RoleSwitcher({ collapsed }: { collapsed: boolean }) {
-  const db = useDB();
-  const me = currentEmployee(db);
-  const real = realCurrentEmployee(db);
-  const navigate = useNavigate();
-  const override = getRoleOverride();
-  const roles = knownRoleNames();
-  function pick(role: string | null) {
-    setRoleOverride(role);
-    navigate({ to: "/" });
-  }
-  return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <Button
-          variant="ghost"
-          title="Temporary role switcher for testing"
-          className={cn(
-            "flex h-auto w-full items-center justify-start gap-2.5 rounded-none border-t px-4 py-4 text-left hover:bg-secondary",
-            collapsed && "justify-center px-0",
-            override && "bg-warning/15 hover:bg-warning/20",
-          )}
-        >
-          <FlaskConical className="size-5 shrink-0" />
-          {!collapsed && (
-            <span className="min-w-0">
-              <span className="block truncate text-[14px] font-medium">
-                {override ? `Testing as ${me.role}` : "Test as role"}
-              </span>
-              <span className="block truncate text-[12px] text-muted-foreground">
-                Your role: {real.role}
-              </span>
-            </span>
-          )}
-        </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" className="w-72">
-        <DropdownMenuLabel className="font-normal">
-          <div className="text-[14px] font-medium">Temporary role switcher</div>
-          <div className="text-[12px] text-muted-foreground">
-            Preview what each role can see and do. You stay signed in as yourself, and anything you
-            do is still recorded under your name.
-          </div>
-        </DropdownMenuLabel>
-        <DropdownMenuSeparator />
-        {roles.map((r) => (
-          <DropdownMenuItem key={r} onClick={() => pick(r === real.role ? null : r)}>
-            {me.role === r ? <Check /> : <span className="w-4 shrink-0" />}
-            {r}
-            {r === real.role && (
-              <span className="ml-auto text-[12px] text-muted-foreground">your role</span>
-            )}
-          </DropdownMenuItem>
-        ))}
-        {override && (
-          <>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem onClick={() => pick(null)}>
-              <Undo2 /> Back to my role ({real.role})
-            </DropdownMenuItem>
-          </>
-        )}
-      </DropdownMenuContent>
-    </DropdownMenu>
-  );
-}
-
 function Sidebar({ collapsed, onToggle }: { collapsed: boolean; onToggle: () => void }) {
   const db = useDB();
   const me = currentEmployee(db);
@@ -329,7 +251,6 @@ function Sidebar({ collapsed, onToggle }: { collapsed: boolean; onToggle: () => 
         )}
         {(collapsed || managementOpen) && MGMT.filter(visible).map(item)}
       </nav>
-      {ROLE_SWITCHER && <RoleSwitcher collapsed={collapsed} />}
     </aside>
   );
 }
@@ -628,21 +549,13 @@ export function AppShell({ children }: { children: ReactNode }) {
           <div className="flex flex-1 justify-end lg:flex-none lg:basis-72 xl:basis-96">
             <GlobalSearch />
           </div>
-          <span
-            className="hidden items-center gap-1 rounded border border-dashed border-info/40 bg-info-soft px-1.5 py-0.5 text-[12px] font-medium text-info xl:inline-flex"
-            title="Simulated data and integrations"
-          >
-            <FlaskConical className="size-3" /> Demo environment
-          </span>
           <Notifications />
           <ThemeToggle />
           <a
             href="#help"
             onClick={(e) => {
               e.preventDefault();
-              toast.info(
-                "Operations handbook: internal documentation is not connected in this demo.",
-              );
+              toast.info("Operations handbook: internal documentation is not connected yet.");
             }}
             aria-label="Help"
             className="rounded-md p-1.5 text-muted-foreground hover:bg-secondary hover:text-foreground"

@@ -255,8 +255,8 @@ function CaseDetail() {
                   </Button>
                 </div>
                 <p className="text-[12px] text-muted-foreground">
-                  Resolving a case does not send an email or notification to the customer in this
-                  demo.
+                  Resolving a case does not send an email or notification to the customer from this
+                  admin.
                 </p>
               </div>
             ) : (

@@ -68,7 +68,7 @@ function Settings() {
               ["Organization", s.organizationName],
               ["Timezone", s.timezone],
               ["Currency", "CAD"],
-              ["Environment", <StatusBadge status="Demo" tone="info" />],
+              ["Environment", <StatusBadge status="Preview" tone="info" />],
             ]}
           />
         </Panel>
@@ -218,7 +218,7 @@ function Settings() {
             </tbody>
           </table>
         </Panel>
-        <Panel title="Demo environment" className="lg:col-span-2">
+        <Panel title="Preview environment" className="lg:col-span-2">
           <div className="flex items-center justify-between gap-3">
             <p className="text-[14px] text-muted-foreground">
               Data is stored in this browser. Resetting restores the original sample dataset.
@@ -227,15 +227,15 @@ function Settings() {
               <ActionDialog
                 trigger={
                   <Button variant="outline" size="sm">
-                    Reset demo data
+                    Reset preview data
                   </Button>
                 }
-                title="Reset demo data?"
+                title="Reset preview data?"
                 description="All changes made in this browser will be discarded."
                 destructive
                 confirmLabel="Reset"
                 onConfirm={() => operations.resetDemoData()}
-                success="Demo data reset"
+                success="Preview data reset"
               />
             ) : (
               <span className="text-[13px] text-muted-foreground">Administrator only</span>

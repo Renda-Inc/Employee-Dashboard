@@ -138,7 +138,7 @@ function CardDetail() {
                 title="Record card activation"
                 description={`Record that ${fullName(c)} activated the ${card.cardDesign} card •••• ${card.last4}. The manufacturer mailed this card directly; Renda does not track delivery, so activation is the first confirmation it arrived. Activating a replacement retires the card it replaces.`}
                 confirmLabel="Record activation"
-                simulated="Demo mode. In production this arrives from the card processor when the customer activates the card in the app."
+                simulated="Simulated. In production this arrives from the card processor when the customer activates the card in the app."
                 onConfirm={() => operations.recordCardActivation(card.id)}
                 success="Card activation recorded. Card is now Active"
               />
@@ -153,7 +153,7 @@ function CardDetail() {
                 title="Lock card"
                 description={`Lock ${card.cardDesign} •••• ${card.last4} for ${fullName(c)}.`}
                 reasonLabel="Reason for locking"
-                simulated="Demo mode. The card processor is not contacted. The lock is recorded as a simulated outcome."
+                simulated="Simulated. The card processor is not contacted. The lock is recorded as a simulated outcome."
                 destructive
                 confirmLabel="Lock card"
                 onConfirm={(r) => operations.lockCard(card.id, r)}

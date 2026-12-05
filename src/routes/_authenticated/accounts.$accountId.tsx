@@ -42,7 +42,7 @@ function sampleDoc(kind: "statement" | "cheque", a: Account, c: Customer, txns: 
     .setFont("helvetica", "normal")
     .setFontSize(9)
     .setTextColor(200, 60, 40)
-    .text("SAMPLE. NOT AN OFFICIAL BANK DOCUMENT (demo)", 48, 72);
+    .text("SAMPLE. NOT AN OFFICIAL BANK DOCUMENT", 48, 72);
   doc
     .setTextColor(23, 25, 28)
     .setFontSize(12)
@@ -62,7 +62,7 @@ function sampleDoc(kind: "statement" | "cheque", a: Account, c: Customer, txns: 
     doc
       .setFontSize(9)
       .setTextColor(105, 113, 125)
-      .text("Transit / institution numbers are not available in demo mode.", 60, 315);
+      .text("Transit / institution numbers are not available in this preview.", 60, 315);
   } else {
     let y = 176;
     doc.setFontSize(9);

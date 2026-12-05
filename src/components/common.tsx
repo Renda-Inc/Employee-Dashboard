@@ -145,8 +145,7 @@ export function SimulatedNote({ children }: { children?: ReactNode }) {
     <div className="flex items-start gap-2 rounded-md border border-dashed border-info/40 bg-info-soft px-3 py-2 text-[13px] text-info">
       <FlaskConical className="mt-0.5 size-3.5 shrink-0" />
       <span>
-        {children ??
-          "Demo mode. This action is simulated. No real banking, card, KYC or payment system is contacted."}
+        {children ?? "Simulated action. No real banking, card, KYC or payment system is contacted."}
       </span>
     </div>
   );

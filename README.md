@@ -59,10 +59,10 @@ password they must replace at first sign-in. Sign-in attempts are
 rate-limited per email in strict mode: repeated failures lock further
 attempts for a few minutes.
 
-A second testing tool lives in the sidebar: a **role switcher** that
-previews the admin as any other role. It is fenced by `ROLE_SWITCHER` in
-`src/services/actions.ts` and must be disabled or removed before any
-real deployment (see the launch checklist in `docs/integration.md`).
+A sidebar **role switcher** that once let testers preview the admin as
+any other role was removed on 2026-12-05, ahead of the backend
+integration: authorization now always follows the signed-in employee's
+real role.
 
 ## Architecture
 

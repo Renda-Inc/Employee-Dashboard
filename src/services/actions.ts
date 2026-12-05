@@ -72,55 +72,13 @@ const SIGNED_OUT: DB["employees"][number] = {
   status: "Inactive",
 };
 
-/* ------- Temporary role switcher (testing only) -------
- * Lets a signed-in employee preview the admin as any other role: what
- * it can see and what it can do. The override lives outside the
- * dataset (localStorage), is applied here so navigation, page gates
- * and service checks all follow it, and never changes who the
- * employee actually is: audit entries still record the real person.
- * PRODUCTION: this is a demo testing tool. It must never exist
- * against a real backend (an employee could self-escalate against
- * the client-side service). ROLE_SWITCHER stays true only while the
- * app runs on the in-browser mocks; set it false, or delete the
- * switcher and this block, before any real deployment. */
-export const ROLE_SWITCHER = true;
-const ROLE_OVERRIDE_KEY = "renda-admin-role-override";
-let roleOverride: string | null = ROLE_SWITCHER
-  ? (() => {
-      try {
-        return window.localStorage.getItem(ROLE_OVERRIDE_KEY);
-      } catch {
-        return null;
-      }
-    })()
-  : null;
-
-export function getRoleOverride(): string | null {
-  return roleOverride;
-}
-
-export function setRoleOverride(role: string | null) {
-  if (!ROLE_SWITCHER) return;
-  roleOverride = role;
-  try {
-    if (role) window.localStorage.setItem(ROLE_OVERRIDE_KEY, role);
-    else window.localStorage.removeItem(ROLE_OVERRIDE_KEY);
-  } catch {
-    /* storage unavailable: the override still applies for this session */
-  }
-  setState(() => {}); // re-render subscribers under the new effective role
-}
-
-/** The signed-in employee (synced from the employee directory at sign-in),
- * with the temporary role override applied when one is set. */
+/** The signed-in employee (synced from the employee directory at
+ * sign-in). Authorization always follows this employee's real role:
+ * the temporary role switcher that once let testers preview the
+ * admin as another role was removed on 2026-12-05, ahead of the
+ * backend integration, so nothing in the client can stand in for a
+ * different role than the signed-in employee's own. */
 export function currentEmployee(db: DB = getState()) {
-  const e = db.employees.find((x) => x.id === db.currentEmployeeId);
-  if (!e) return SIGNED_OUT;
-  return roleOverride ? { ...e, role: roleOverride } : e;
-}
-
-/** The signed-in employee with their real role, ignoring the override. */
-export function realCurrentEmployee(db: DB = getState()) {
   return db.employees.find((x) => x.id === db.currentEmployeeId) ?? SIGNED_OUT;
 }
 

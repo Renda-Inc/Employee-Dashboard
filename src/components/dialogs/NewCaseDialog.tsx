@@ -99,7 +99,7 @@ export function NewCaseDialog({
           <DialogHeader>
             <DialogTitle>{title}</DialogTitle>
             <DialogDescription>
-              Cases are internal records. No customer notification is sent from this demo.
+              Cases are internal records. No customer notification is sent from this admin.
             </DialogDescription>
           </DialogHeader>
           <div className="grid gap-3">

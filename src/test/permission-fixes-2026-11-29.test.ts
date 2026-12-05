@@ -4,18 +4,9 @@
 // case it manages. Card Operations holds transactions.view by decision
 // (user, 2026-11-29: card work needs to see card purchases, view only),
 // so the boundary is exercised with a custom case-handler role that
-// manages cases without holding transactions.view. The temporary role
-// switcher override drives the effective role everywhere, service
-// checks included, while the real role stays untouched.
+// manages cases without holding transactions.view.
 import { afterEach, describe, expect, it } from "vitest";
-import {
-  currentEmployee,
-  getRoleOverride,
-  localOperations,
-  realCurrentEmployee,
-  setRoleOverride,
-  syncDirectory,
-} from "@/services/actions";
+import { localOperations, syncDirectory } from "@/services/actions";
 import { getState } from "@/services/store";
 import { ROLE_PERMISSIONS, setRolePermissions } from "@/services/permissions";
 import { EMPLOYEES } from "@/data/demo/seed";
@@ -49,7 +40,6 @@ function caseAndTransaction() {
 }
 
 afterEach(() => {
-  setRoleOverride(null);
   setRolePermissions({ ...ROLE_PERMISSIONS });
 });
 
@@ -94,25 +84,5 @@ describe("permission fixes 2026-11-29", () => {
         .supportCases.find((x) => x.id === sc.id)!
         .links.some((l) => l.id === txn.id),
     ).toBe(true);
-  });
-
-  it("the role override drives service checks while the real role is untouched", async () => {
-    asCaseHandler();
-    const { sc, txn } = caseAndTransaction();
-    expect(currentEmployee().role).toBe("Case Handler");
-    await expect(
-      localOperations.linkCaseRecord(sc.id, { type: "transaction", id: txn.id }),
-    ).rejects.toThrow(/cannot view transactions/);
-
-    setRoleOverride("Customer Support");
-    expect(getRoleOverride()).toBe("Customer Support");
-    expect(currentEmployee().role).toBe("Customer Support");
-    expect(realCurrentEmployee().role).toBe("Case Handler");
-    // The same call now passes the boundary, because Support holds
-    // transactions.view.
-    await localOperations.linkCaseRecord(sc.id, { type: "transaction", id: txn.id });
-
-    setRoleOverride(null);
-    expect(currentEmployee().role).toBe("Case Handler");
   });
 });

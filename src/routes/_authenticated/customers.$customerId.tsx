@@ -1020,7 +1020,7 @@ export function MembershipPanel({ customerId }: { customerId: string }) {
               </Link>
             ))
           ) : (
-            <p className="text-muted-foreground">No billing records in the demo dataset.</p>
+            <p className="text-muted-foreground">No billing records on file.</p>
           )}
         </Panel>
       </div>

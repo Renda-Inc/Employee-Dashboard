@@ -51,8 +51,8 @@ function Alfie() {
       />
       <div className="mb-4">
         <SimulatedNote>
-          Service health and events are simulated demo data. Alfie does not initiate transactions or
-          move funds.
+          Service health and events are simulated data. Alfie does not initiate transactions or move
+          funds.
         </SimulatedNote>
       </div>
       <div className="mb-5 grid gap-3 md:grid-cols-2 xl:grid-cols-4">
@@ -203,7 +203,8 @@ function Alfie() {
             {sensitive ? (
               <p className="text-[13px]">
                 Your role may request conversational context for a specific case. Access is logged
-                per request. <span className="text-muted-foreground">(Not enabled in demo.)</span>
+                per request.{" "}
+                <span className="text-muted-foreground">(Not enabled in this preview.)</span>
               </p>
             ) : (
               <p className="flex items-center gap-2 text-[13px] text-muted-foreground">
