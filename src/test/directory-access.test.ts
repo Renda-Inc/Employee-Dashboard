@@ -8,7 +8,7 @@ import { mockEmployeeAdminApi as api } from "@/services/mock/employees";
 import { DEMO_ADMIN_EMAIL, resetMockBackend } from "@/services/mock/backend";
 
 async function signInAsDemoAdmin() {
-  const res = await auth.login(DEMO_ADMIN_EMAIL, "Password@1");
+  const res = await auth.login(DEMO_ADMIN_EMAIL, "Password@123");
   if (!res.ok) throw new Error("demo admin sign-in failed");
   return res.session;
 }

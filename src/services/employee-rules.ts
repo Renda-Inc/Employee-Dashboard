@@ -51,7 +51,7 @@ export function roleDeletionBlocker(
 }
 
 /** Requirements an employee-chosen password must meet. Returns unmet
- * requirements. The rule (user, 2026-12-05): at least 10 characters
+ * requirements. The rule (user, 2026-12-05): at least 12 characters
  * with an uppercase letter, a lowercase letter, a number and a
  * symbol. It applies to the administrator and to every employee,
  * everywhere a password is set (first-run setup and the set-password
@@ -59,7 +59,7 @@ export function roleDeletionBlocker(
  * it (see generateTemporaryPassword). */
 export function passwordIssues(pw: string): string[] {
   const issues: string[] = [];
-  if (pw.length < 10) issues.push("At least 10 characters");
+  if (pw.length < 12) issues.push("At least 12 characters");
   if (!/[A-Z]/.test(pw)) issues.push("An uppercase letter");
   if (!/[a-z]/.test(pw)) issues.push("A lowercase letter");
   if (!/[0-9]/.test(pw)) issues.push("A number");

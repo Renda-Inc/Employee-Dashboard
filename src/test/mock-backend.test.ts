@@ -14,7 +14,7 @@ const FIRST_ADMIN = {
 
 // The one seeded sign-in (user, 2026-12-05): the demo administrator.
 // Its password is the one the user set for this preview.
-const DEMO_ADMIN_PASSWORD = "Password@1";
+const DEMO_ADMIN_PASSWORD = "Password@123";
 
 async function signInAsDemoAdmin() {
   const res = await auth.login(DEMO_ADMIN_EMAIL, DEMO_ADMIN_PASSWORD);

@@ -51,7 +51,7 @@ const SESSION_KEY = "renda-admin-mock-session-v1";
  * SHA-256 by design and is replaced by Cognito in production. */
 export const DEMO_ADMIN_ID = "demo-admin";
 export const DEMO_ADMIN_EMAIL = "demo-admin@renda.demo";
-const DEMO_ADMIN_PASSWORD_HASH = "d9b49b751c88352afbc4d7f84135b7b5c738d8d0a4a5f95b4b72035cad710b32";
+const DEMO_ADMIN_PASSWORD_HASH = "6def243ce0e31830e508de2230513ac66befd46d2f61dbb00c6aa936913ac1b8";
 
 function demoAdminRow(at: string): EmployeeRow {
   return {

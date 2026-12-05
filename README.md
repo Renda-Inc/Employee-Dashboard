@@ -52,7 +52,7 @@ was set by the owner and is stored only as a hash in the mock backend
 a real one. An administrator adds further employees from Employees,
 each with a system-generated temporary password they must replace at
 first sign-in. Every employee-chosen password must meet the rule in
-`passwordIssues` (`src/services/employee-rules.ts`): at least 10
+`passwordIssues` (`src/services/employee-rules.ts`): at least 12
 characters with an uppercase letter, a lowercase letter, a number and
 a symbol.
 
