@@ -1,13 +1,8 @@
 // Derived views over the shared dataset (queues, notifications, search).
 import { DEFAULT_EMPLOYEE_PREFERENCES, type DB, type EmployeePreferences } from "@/types/models";
 import type { Permission } from "./permissions";
-import { fmtDate, fullName } from "@/lib/format";
-import {
-  ACTIVATION_FOLLOWUP_DAYS,
-  activationOverdue,
-  billingDowngradeDue,
-  setupIncomplete,
-} from "./rules";
+import { fullName } from "@/lib/format";
+import { ACTIVATION_FOLLOWUP_DAYS, activationOverdue, setupIncomplete } from "./rules";
 
 export interface QueueItem {
   id: string;
@@ -163,38 +158,14 @@ export function attentionQueue(db: DB): QueueItem[] {
         tone: "warning",
       });
   }
-  for (const s of db.subscriptions) {
-    if (s.cardSelectionRequired)
-      items.push({
-        id: `q_sel_${s.id}`,
-        perm: "customers.view",
-        type: "Plus card selection outstanding",
-        record: name(s.customerId),
-        detail: "Upgraded to Plus; no physical card selected",
-        at: s.history[s.history.length - 1].at,
-        action: "Open",
-        to: "/customers/$customerId",
-        params: { customerId: s.customerId },
-        tone: "info",
-      });
-    if (s.billingOutstandingSince) {
-      const due = billingDowngradeDue(s);
-      items.push({
-        id: `q_bil_${s.id}`,
-        perm: "customers.view",
-        type: due ? "Plus downgrade due" : "Plus payment retrying",
-        record: name(s.customerId),
-        detail: due
-          ? `Plus fee unpaid since ${fmtDate(s.billingOutstandingSince)} after ${s.billingRetryCount} failed attempt${s.billingRetryCount === 1 ? "" : "s"} · retry window closed at the new billing date`
-          : `Plus fee unpaid since ${fmtDate(s.billingOutstandingSince)} · attempt ${s.billingRetryCount} · retries run by the billing system · downgrades ${fmtDate(s.nextBillingDate)} if unpaid`,
-        at: s.lastBillingAttemptAt ?? s.billingOutstandingSince,
-        action: "Open",
-        to: "/customers/$customerId",
-        params: { customerId: s.customerId },
-        tone: due ? "danger" : "warning",
-      });
-    }
-  }
+  // Deliberately NOT notifications (user, 2026-12-05): a Plus
+  // upgrade cannot complete without card selection, so "card
+  // selection outstanding" is not a state ops chases; and unpaid
+  // Plus fees (retrying, then downgrade due) happen at volume every
+  // month with no employee action attached, since the billing
+  // system owns retries and the downgrade is automatic. Both stay
+  // visible as metrics and record states on the Subscriptions page
+  // and the customer profile; they simply never raise a bell item.
   for (const sc of db.supportCases) {
     if ((sc.status === "Open" && !sc.assignedEmployeeId) || sc.status === "Escalated")
       items.push({
@@ -254,12 +225,7 @@ export function notifications(db: DB) {
       if (q.id.startsWith("q_kyc") || q.id.startsWith("q_onb") || q.id.startsWith("q_iss"))
         return s.notifyKyc;
       if (q.id.startsWith("q_sc") || q.id.startsWith("q_tx")) return s.notifySupport;
-      if (
-        q.id.startsWith("q_bat") ||
-        q.id.startsWith("q_rpl") ||
-        q.id.startsWith("q_sel") ||
-        q.id.startsWith("q_act")
-      )
+      if (q.id.startsWith("q_bat") || q.id.startsWith("q_rpl") || q.id.startsWith("q_act"))
         return s.notifyManufacturing;
       return true;
     })

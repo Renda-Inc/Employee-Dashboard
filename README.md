@@ -73,7 +73,7 @@ The bell in the top bar is the signed-in employee's attention queue:
 work that needs a person, computed live from the records (the same
 queue that fills the Overview's attention panel). It shows at most 12
 items, newest first, only the ones the employee's role can open, and
-read state is kept per employee. There are 17 notification types:
+read state is kept per employee. There are 14 notification types:
 
 **KYC & onboarding** (toggleable per employee in Settings)
 
@@ -91,12 +91,15 @@ read state is kept per employee. There are 17 notification types:
   design) after 2 days.
 - **Closure requested**: a new closure request is waiting.
 - **Closure being processed**: a closure request is in progress.
-- **Plus card selection outstanding**: a customer upgraded to Plus and
-  has not selected a physical card.
-- **Plus payment retrying**: a Plus fee is unpaid and the billing
-  system is retrying it.
-- **Plus downgrade due**: the retry window closed at the new billing
-  date with the fee still unpaid.
+
+Deliberately not notifications (user, 2026-12-05): Plus card
+selection outstanding (an upgrade cannot complete without selecting
+a card, so there is nothing to chase), Plus payment retrying and
+Plus downgrade due (they happen at volume every month and no
+employee action attaches to either; the billing system owns retries
+and the downgrade is automatic). All three remain visible as metrics
+and record states on the Subscriptions page and the customer
+profile.
 
 **Card orders & manufacturing** (toggleable per employee in Settings)
 
