@@ -890,12 +890,15 @@ function assignClosureRequest(customerId: string, employeeId: string, note: stri
  * 2026-11-28): the payout is sent on its own, by Interac, always
  * automatically; there is no manual payout and no method to choose.
  * The employee confirms the payout email (correcting it if the
- * customer gave a wrong one; the correction is recorded) and can set
- * a security answer for a customer who does not have Interac
- * autodeposit. Sending zeroes the balances but does NOT close the
- * account: step 3 completes the closure, and it stays locked until
- * the payout has been sent. One-time: an already-sent payout is
- * rejected, so the customer can never be paid twice. */
+ * customer gave a wrong one; the correction is recorded) and always
+ * sets a security answer (user, 2026-12-05: checking who has
+ * autodeposit is not worth the time, so the answer is set for
+ * everyone; a customer without autodeposit needs it to deposit the
+ * payout, and for a customer with autodeposit it is simply unused).
+ * Sending zeroes the balances but does NOT close the account: step 3
+ * completes the closure, and it stays locked until the payout has
+ * been sent. One-time: an already-sent payout is rejected, so the
+ * customer can never be paid twice. */
 function sendClosurePayout(
   customerId: string,
   input: { payoutEmail: string; securityAnswer?: string },
@@ -924,10 +927,12 @@ function sendClosurePayout(
   if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(payoutEmail))
     throw new RuleError("A valid Interac email is required to send the payout.");
   const securityAnswer = input.securityAnswer?.trim() ?? "";
-  if (securityAnswer && securityAnswer.length < 3)
+  if (!securityAnswer)
     throw new RuleError(
-      "The security answer needs at least 3 characters, or leave it empty for a customer with autodeposit.",
+      "A security answer is required. Set one and make sure the customer knows it: a customer without autodeposit needs it to deposit the payout, and for a customer with autodeposit it is simply unused.",
     );
+  if (securityAnswer.length < 3)
+    throw new RuleError("The security answer needs at least 3 characters.");
   if (closurePayableTotal(getState(), customerId) <= 0.009)
     throw new RuleError(
       "There is no balance to pay out: no account balance, no accrued interest and no accrued cashback. A closure with nothing owed skips this step: complete it in step 3.",
@@ -946,7 +951,7 @@ function sendClosurePayout(
       payoutInterest: sent.interest,
       payoutCashback: sent.cashback,
       payoutReference: sent.reference,
-      payoutSecurityAnswer: securityAnswer || null,
+      payoutSecurityAnswer: securityAnswer,
     };
     x.updatedAt = now();
     pushAudit(d, {
@@ -961,9 +966,7 @@ function sendClosurePayout(
         (sent.interest > 0 || sent.cashback > 0
           ? `, including $${sent.interest.toFixed(2)} of interest accrued and $${sent.cashback.toFixed(2)} of cashback accrued`
           : "") +
-        (securityAnswer
-          ? ", with a security answer set for a customer without autodeposit"
-          : ", no security answer (autodeposit)") +
+        ", with a security answer set for the customer to deposit the payout" +
         (corrected ? `. Payout email corrected from ${req.payoutEmail} to ${payoutEmail}` : "") +
         ". The account is not closed yet: step 3 completes the closure.",
     });

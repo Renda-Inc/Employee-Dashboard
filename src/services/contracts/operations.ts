@@ -121,11 +121,14 @@ export interface OperationsService {
   /** Step 1 of processing: assigns a closure request to an
    * employee and moves it to In Progress. Pays out nothing. */
   assignClosureRequest(customerId: string, employeeId: string, note: string): Promise<void>;
-  /** Step 2 of processing: sends the balance payout by Interac, on its
-   * own, before the closure completes. Always automatic; there is no
-   * manual payout. A security answer can be set for a customer who
-   * does not have Interac autodeposit. One-time: an already-sent
-   * payout is rejected, so the customer can never be paid twice. */
+  /** Step 2 of processing: sends the payout by Interac, on its own,
+   * before the closure completes. Always automatic; there is no
+   * manual payout. A security answer is always set (2026-12-05): a
+   * customer without autodeposit needs it to deposit the payout, and
+   * for a customer with autodeposit it is simply unused, so the
+   * service requires one rather than checking who has autodeposit.
+   * One-time: an already-sent payout is rejected, so the customer can
+   * never be paid twice. */
   sendClosurePayout(
     customerId: string,
     input: { payoutEmail: string; securityAnswer?: string },

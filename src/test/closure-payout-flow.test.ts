@@ -29,6 +29,14 @@ describe("closure request payout flow", () => {
     // Still locked: the payout has not been sent.
     await expect(localOperations.processClosureRequest(owen.id)).rejects.toThrow(/step 2/);
 
+    // A security answer is always required (user, 2026-12-05): the
+    // payout cannot be sent without one, whoever the customer is.
+    await expect(
+      localOperations.sendClosurePayout(owen.id, {
+        payoutEmail: owen.closureRequest!.payoutEmail,
+      }),
+    ).rejects.toThrow(/security answer is required/);
+
     await localOperations.sendClosurePayout(owen.id, {
       payoutEmail: owen.closureRequest!.payoutEmail,
       securityAnswer: "maple-leaf",
@@ -73,6 +81,7 @@ describe("closure request payout flow", () => {
     await expect(
       localOperations.sendClosurePayout(noah.id, {
         payoutEmail: noah.closureRequest!.payoutEmail,
+        securityAnswer: "maple-leaf",
       }),
     ).rejects.toThrow(/no balance to pay out/);
 

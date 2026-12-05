@@ -392,7 +392,7 @@ function ClosureRequestDetail() {
                   <strong>{req.payoutSecurityAnswer}</strong>.{" "}
                 </>
               ) : (
-                <>No security answer was set; the customer has autodeposit. </>
+                <>No security answer was recorded. </>
               )}
               The balances are now zero, and step 3 below completes the closure.
             </p>
@@ -444,17 +444,20 @@ function ClosureRequestDetail() {
                   </p>
                 </div>
                 <div className="space-y-1">
-                  <Label htmlFor="security-answer">Security answer (only if no autodeposit)</Label>
+                  <Label htmlFor="security-answer">
+                    Security answer <span className="text-destructive">*</span>
+                  </Label>
                   <Input
                     id="security-answer"
                     value={securityAnswer}
                     onChange={(e) => setSecurityAnswer(e.target.value)}
-                    placeholder="Leave empty if they have autodeposit"
+                    placeholder="The answer the customer will give to deposit the payout"
                     disabled={!canLifecycle}
                   />
                   <p className="text-[12px] text-muted-foreground">
-                    If the customer does not have Interac autodeposit set up, they will need this
-                    answer to deposit the payout. Set it here and make sure the customer knows it.
+                    Always set one, and make sure the customer knows it. A customer without
+                    autodeposit needs it to deposit the payout; for a customer with autodeposit the
+                    payout lands without it and the answer is simply unused.
                   </p>
                 </div>
               </div>
@@ -462,7 +465,7 @@ function ClosureRequestDetail() {
                 <ActionDialog
                   trigger={<Button>Process payout</Button>}
                   title="Send the closure payout"
-                  description={`This sends ${fmtMoney(liveOwed)} by Interac to ${payoutEmail || req.payoutEmail} now: the balances plus ${fmtMoney(liveInterest)} of interest accrued and ${fmtMoney(liveCashback)} of cashback accrued${securityAnswer.trim() ? ", with the security answer you set" : ""}. The account is not closed yet: step 3 completes the closure once the payout has been sent, and the payout cannot be sent twice.`}
+                  description={`This sends ${fmtMoney(liveOwed)} by Interac to ${payoutEmail || req.payoutEmail} now: the balances plus ${fmtMoney(liveInterest)} of interest accrued and ${fmtMoney(liveCashback)} of cashback accrued, with the security answer you set. The account is not closed yet: step 3 completes the closure once the payout has been sent, and the payout cannot be sent twice.`}
                   confirmLabel="Process payout"
                   onConfirm={() =>
                     operations.sendClosurePayout(c.id, {

@@ -37,6 +37,7 @@ const closeViaRequest = async (customerId: string, note: string) => {
   ) {
     await localOperations.sendClosurePayout(customerId, {
       payoutEmail: cust(customerId).closureRequest!.payoutEmail,
+      securityAnswer: "maple-leaf",
     });
   }
   await localOperations.processClosureRequest(customerId);
@@ -63,6 +64,7 @@ describe("audit fixes 2026-11-28", () => {
     await localOperations.assignClosureRequest(owen.id, "emp_01", "");
     await localOperations.sendClosurePayout(owen.id, {
       payoutEmail: owen.closureRequest!.payoutEmail,
+      securityAnswer: "maple-leaf",
     });
     const sent = cust(owen.id).closureRequest!;
     expect(sent.payoutReference).toBeTruthy();
@@ -132,6 +134,7 @@ describe("audit fixes 2026-11-28", () => {
     expect(due).toBeGreaterThan(0);
     await localOperations.sendClosurePayout(lea.id, {
       payoutEmail: lea.closureRequest!.payoutEmail,
+      securityAnswer: "maple-leaf",
     });
     await localOperations.cancelClosureRequest(lea.id, "Customer decided to stay after all.");
     const req = cust(lea.id).closureRequest!;

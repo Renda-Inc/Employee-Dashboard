@@ -291,7 +291,7 @@ function CustomerProfile() {
                     </Button>
                   }
                   title="Request account closure"
-                  description="Closure is a process, not an instant action. This documents why the account is being closed and forwards it to Closure Requests, where it is assigned, any balance is paid out by Interac (with a security answer if the customer has no autodeposit), and the closure is completed. The account itself is not closed yet; it closes only when the request is completed, and the request can be cancelled instead."
+                  description="Closure is a process, not an instant action. This documents why the account is being closed and forwards it to Closure Requests, where it is assigned, any balance is paid out by Interac (with a security answer always set for the payout), and the closure is completed. The account itself is not closed yet; it closes only when the request is completed, and the request can be cancelled instead."
                   reasonLabel="Note (required)"
                   minReason={5}
                   onConfirm={(note) =>

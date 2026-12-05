@@ -37,7 +37,10 @@ describe("cashback and interest are paid out on closure, never forfeited", () =>
     expect(req.interestAccrued).toBeCloseTo(interestBefore, 2);
 
     await localOperations.assignClosureRequest(target.id, "emp_04", "");
-    await localOperations.sendClosurePayout(target.id, { payoutEmail: req.payoutEmail });
+    await localOperations.sendClosurePayout(target.id, {
+      payoutEmail: req.payoutEmail,
+      securityAnswer: "maple-leaf",
+    });
 
     const mid = getState().customers.find((c) => c.id === target.id)!.closureRequest!;
     expect(mid.payoutCashback).toBeCloseTo(cashbackBefore, 2);
