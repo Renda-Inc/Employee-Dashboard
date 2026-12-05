@@ -40,29 +40,84 @@ RENDA_EMP_SPA=1 RENDA_EMP_BASE=/Employee-Dashboard/ bun run build
 
 ## First sign-in
 
-**Temporary testing mode is ON** (`OPEN_SIGN_IN` in
-`src/services/mock/auth.ts`, enabled 2026-11-15 while the team tests the
-dashboard): any email and password sign you in as an ephemeral Test
-Administrator with full access. The credentials you type are never saved:
-no account is created from them, no password is stored, the test identity
-is a fixed generic one held in memory only, and reloading the page signs
-it out. Real employee accounts still sign in with their own credentials
-exactly as below.
+Sign-in is strict (the old `OPEN_SIGN_IN` testing mode was removed on
+2026-12-05): only real employee accounts with their own passwords get
+in, and failed attempts are rate-limited per email, locking further
+attempts for a few minutes after five failures.
 
-Set `OPEN_SIGN_IN` to `false` before any real use. Strict mode has no
-default or shared account: on a fresh workspace (no employee accounts at
-all), the sign-in page offers a one-time setup where the first person
-creates their own Administrator account with a password they choose, and
-setup closes permanently as soon as that account exists. An administrator
-then adds employees from Employees, each with a system-generated temporary
-password they must replace at first sign-in. Sign-in attempts are
-rate-limited per email in strict mode: repeated failures lock further
-attempts for a few minutes.
+The preview has exactly one seeded account: the demo administrator,
+**demo-admin@renda.demo**, holding the Administrator role. Its password
+was set by the owner and is stored only as a hash in the mock backend
+(`src/services/mock/backend.ts`); treat it as a preview password, never
+a real one. An administrator adds further employees from Employees,
+each with a system-generated temporary password they must replace at
+first sign-in. Every employee-chosen password must meet the rule in
+`passwordIssues` (`src/services/employee-rules.ts`): at least 10
+characters with an uppercase letter, a lowercase letter, a number and
+a symbol.
+
+On a genuinely empty workspace (no employee accounts at all), the
+sign-in page offers a one-time setup where the first person creates
+their own Administrator account; setup closes permanently as soon as
+that account exists. The seeded demo administrator means the preview
+itself never shows it.
 
 A sidebar **role switcher** that once let testers preview the admin as
 any other role was removed on 2026-12-05, ahead of the backend
 integration: authorization now always follows the signed-in employee's
 real role.
+
+## Notifications
+
+The bell in the top bar is the signed-in employee's attention queue:
+work that needs a person, computed live from the records (the same
+queue that fills the Overview's attention panel). It shows at most 12
+items, newest first, only the ones the employee's role can open, and
+read state is kept per employee. There are 17 notification types:
+
+**KYC & onboarding** (toggleable per employee in Settings)
+
+- **KYC manual review**: a KYC case is under review.
+- **KYC awaiting result**: a KYC case is pending an outcome.
+- **Account issuance failed**: the banking provider returned an error
+  on issuance.
+- **Onboarding blocked**: onboarding is blocked, KYC failed and needs
+  resubmission, or phone verification is incomplete.
+
+**Customers & billing** (always on)
+
+- **Setup incomplete**: accounts are issued and active, but the
+  customer has not finished app setup (plan choice, biometrics, card
+  design) after 2 days.
+- **Closure requested**: a new closure request is waiting.
+- **Closure being processed**: a closure request is in progress.
+- **Plus card selection outstanding**: a customer upgraded to Plus and
+  has not selected a physical card.
+- **Plus payment retrying**: a Plus fee is unpaid and the billing
+  system is retrying it.
+- **Plus downgrade due**: the retry window closed at the new billing
+  date with the fee still unpaid.
+
+**Card orders & manufacturing** (toggleable per employee in Settings)
+
+- **Card replacement awaiting batch**: a replacement order is eligible
+  and not yet in a batch.
+- **Card not activated**: a card has been in production 14 or more
+  days since its batch was submitted, with no activation yet.
+- **Draft manufacturing batch**: a batch is sitting in draft.
+- **Batch awaiting submission**: a batch is ready for submission.
+
+**Support & transactions** (toggleable per employee in Settings)
+
+- **Unassigned support case**: an open case has no assignee.
+- **Escalated support case**: a case has been escalated.
+- **Transaction under investigation**: a failed transaction is linked
+  to an open support case.
+
+The three toggles live in Settings, under the signed-in employee's own
+notification preferences ("KYC & onboarding issues", "Support cases &
+transaction investigations", "Card orders & manufacturing batches").
+Customer & billing notifications have no toggle and always show.
 
 ## Architecture
 

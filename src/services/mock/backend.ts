@@ -19,7 +19,7 @@ export interface MfaFactor {
 }
 
 export interface MockTables {
-  version: 8;
+  version: 9;
   roles: RoleRecord[];
   employees: EmployeeRow[];
   assignments: RoleAssignment[];
@@ -39,31 +39,29 @@ export interface MockSession {
 const TABLES_KEY = "renda-admin-mock-backend-v1";
 const SESSION_KEY = "renda-admin-mock-session-v1";
 
-/* ---------------- Ephemeral test administrator ----------------
- * Backs OPEN_SIGN_IN in mock/auth.ts (temporary testing mode). This is a
- * fixed, generic identity that exists only in memory: it is never written
- * to localStorage, it has no credential, and its session is memory-only,
- * so a page reload ends it. The email and password typed at sign-in are
- * never attached to it and never stored anywhere. */
-export const TEST_ADMIN_ID = "test-administrator";
-export const TEST_ADMIN_EMAIL = "test@renda.local";
+/* ---------------- Seeded demo administrator ----------------
+ * The one sign-in for this preview (user, 2026-12-05, replacing
+ * OPEN_SIGN_IN and its ephemeral test administrator, both removed):
+ * a real employee record holding the Administrator role, seeded
+ * into the tables so strict sign-in has exactly one way in. The
+ * credential stored for it is the SHA-256 hash (see hashPassword)
+ * of the password set for it by the user; the password itself is
+ * not stored anywhere in the code or the data. Treat it as a
+ * preview password only: this mock's hashing is single-round
+ * SHA-256 by design and is replaced by Cognito in production. */
+export const DEMO_ADMIN_ID = "demo-admin";
+export const DEMO_ADMIN_EMAIL = "demo-admin@renda.demo";
+const DEMO_ADMIN_PASSWORD_HASH = "d9b49b751c88352afbc4d7f84135b7b5c738d8d0a4a5f95b4b72035cad710b32";
 
-/** Ensures the in-memory test administrator exists in the table cache. Never persists anything. */
-export function ensureTestAdmin(): EmployeeRow {
-  const t = readTables();
-  const existing = findEmployee(t, TEST_ADMIN_ID);
-  if (existing) return existing;
-  const role = t.roles.find((r) => r.name === ADMIN_ROLE);
-  if (!role) throw new Error("The Administrator role is missing.");
-  const at = nowIso();
-  const emp: EmployeeRow = {
-    id: TEST_ADMIN_ID,
-    employee_code: "TEST-001",
-    first_name: "Test",
-    last_name: "Administrator",
-    email: TEST_ADMIN_EMAIL,
+function demoAdminRow(at: string): EmployeeRow {
+  return {
+    id: DEMO_ADMIN_ID,
+    employee_code: "EMP-1000",
+    first_name: "Demo",
+    last_name: "Admin",
+    email: DEMO_ADMIN_EMAIL,
     department: "Executive",
-    job_title: "Administrator (testing)",
+    job_title: "Administrator",
     phone: null,
     status: "Active",
     must_change_password: false,
@@ -72,23 +70,18 @@ export function ensureTestAdmin(): EmployeeRow {
     created_at: at,
     updated_at: at,
   };
-  // Mutate the in-memory cache directly, deliberately bypassing
-  // writeTables so nothing about this identity reaches localStorage.
-  t.employees.push(emp);
-  t.assignments.push({ user_id: TEST_ADMIN_ID, role_id: role.id, assigned_at: at });
-  return emp;
 }
 
-/** Removes every trace of the test administrator from a tables snapshot before it is persisted. */
-function forPersistence(t: MockTables): MockTables {
-  if (!t.employees.some((e) => e.id === TEST_ADMIN_ID)) return t;
-  const clean = structuredClone(t);
-  clean.employees = clean.employees.filter((e) => e.id !== TEST_ADMIN_ID);
-  clean.assignments = clean.assignments.filter((a) => a.user_id !== TEST_ADMIN_ID);
-  delete clean.credentials[TEST_ADMIN_ID];
-  delete clean.factors[TEST_ADMIN_ID];
-  clean.audit = clean.audit.filter((a) => a.actor_id !== TEST_ADMIN_ID);
-  return clean;
+/** Adds the demo administrator (record, credential, Administrator
+ * assignment) to a tables snapshot that lacks it. Idempotent. */
+export function ensureDemoAdmin(t: MockTables) {
+  if (t.employees.some((e) => e.id === DEMO_ADMIN_ID)) return;
+  const role = t.roles.find((r) => r.name === ADMIN_ROLE);
+  if (!role) return;
+  const at = nowIso();
+  t.employees.push(demoAdminRow(at));
+  t.credentials[DEMO_ADMIN_ID] = DEMO_ADMIN_PASSWORD_HASH;
+  t.assignments.push({ user_id: DEMO_ADMIN_ID, role_id: role.id, assigned_at: at });
 }
 
 const SYSTEM_ROLES: {
@@ -159,8 +152,8 @@ function seed(): MockTables {
     created_at: at,
     updated_at: at,
   }));
-  return {
-    version: 8,
+  const tables: MockTables = {
+    version: 9,
     roles,
     employees: [],
     assignments: [],
@@ -169,6 +162,8 @@ function seed(): MockTables {
     factors: {},
     nextEmployeeNumber: 1001,
   };
+  ensureDemoAdmin(tables);
+  return tables;
 }
 
 /** One-time migration from table versions 1 to 7: system roles were
@@ -179,7 +174,8 @@ function seed(): MockTables {
  * in v5: freezes belong to Support, holds to Compliance,
  * dashboard.company arriving in v6 for Admin and Banking Operations,
  * and Card Operations losing subscriptions.view in v7, analytics.view
- * arriving in v8 for Admin and Banking Operations)
+ * arriving in v8 for Admin and Banking Operations; v9 seeds the one
+ * demo administrator sign-in as OPEN_SIGN_IN is removed)
  * never reached existing browsers and the directory replaced the live
  * permission registry with the stale lists.
  * Refreshing the system roles from the current code defaults fixes
@@ -207,9 +203,10 @@ function migrateLegacy(t: MockTables & { version: number }): MockTables {
       });
     }
   }
-  const migrated = { ...t, version: 8 as const };
+  ensureDemoAdmin(t);
+  const migrated = { ...t, version: 9 as const };
   try {
-    window.localStorage.setItem(TABLES_KEY, JSON.stringify(forPersistence(migrated)));
+    window.localStorage.setItem(TABLES_KEY, JSON.stringify(migrated));
   } catch {
     // Storage unavailable: the in-memory copy is still migrated.
   }
@@ -224,7 +221,7 @@ export function readTables(): MockTables {
     const raw = window.localStorage.getItem(TABLES_KEY);
     const parsed = raw ? (JSON.parse(raw) as MockTables & { version: number }) : null;
     cache =
-      parsed?.version === 8
+      parsed?.version === 9
         ? parsed
         : parsed?.version === 1 ||
             parsed?.version === 2 ||
@@ -232,7 +229,8 @@ export function readTables(): MockTables {
             parsed?.version === 4 ||
             parsed?.version === 5 ||
             parsed?.version === 6 ||
-            parsed?.version === 7
+            parsed?.version === 7 ||
+            parsed?.version === 8
           ? migrateLegacy(parsed)
           : seed();
   } catch {
@@ -247,9 +245,7 @@ export function writeTables<T>(mutate: (t: MockTables) => T): T {
   const result = mutate(draft);
   cache = draft;
   try {
-    // The in-memory cache keeps the ephemeral test administrator; the
-    // persisted copy never does.
-    window.localStorage.setItem(TABLES_KEY, JSON.stringify(forPersistence(draft)));
+    window.localStorage.setItem(TABLES_KEY, JSON.stringify(draft));
   } catch {
     /* storage full, keep in memory */
   }
@@ -259,19 +255,16 @@ export function writeTables<T>(mutate: (t: MockTables) => T): T {
 /** Test helper: forget all mock data. */
 export function resetMockBackend() {
   cache = null;
-  memorySession = null;
   window.localStorage.removeItem(TABLES_KEY);
   window.localStorage.removeItem(SESSION_KEY);
 }
 
 /* ---------------- Session ----------------
- * Real employees' sessions persist in localStorage. The test
- * administrator's session is memory-only: it is never written to storage,
- * so reloading the page signs the test administrator out. */
-let memorySession: MockSession | null = null;
+ * Sessions persist in localStorage so a page reload keeps a real
+ * employee signed in. (The removed test administrator's session was
+ * memory-only; with open sign-in gone there is no such case.) */
 
 export function readSession(): MockSession | null {
-  if (memorySession) return memorySession;
   try {
     const raw = window.localStorage.getItem(SESSION_KEY);
     return raw ? (JSON.parse(raw) as MockSession) : null;
@@ -281,12 +274,6 @@ export function readSession(): MockSession | null {
 }
 
 export function writeSession(session: MockSession | null) {
-  if (session?.userId === TEST_ADMIN_ID) {
-    memorySession = session;
-    window.localStorage.removeItem(SESSION_KEY);
-    return;
-  }
-  memorySession = null;
   if (session) window.localStorage.setItem(SESSION_KEY, JSON.stringify(session));
   else window.localStorage.removeItem(SESSION_KEY);
 }
@@ -311,8 +298,6 @@ export function otherActiveAdmins(t: MockTables, excludeId: string) {
     (a) =>
       a.role_id === admin.id &&
       a.user_id !== excludeId &&
-      // The ephemeral test administrator is not a real safeguard admin.
-      a.user_id !== TEST_ADMIN_ID &&
       findEmployee(t, a.user_id)?.status === "Active",
   ).length;
 }

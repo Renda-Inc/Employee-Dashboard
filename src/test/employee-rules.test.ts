@@ -51,7 +51,7 @@ describe("passwords", () => {
     expect(generateTemporaryPassword()).not.toBe(generateTemporaryPassword());
   });
   it("rejects short employee-chosen passwords", () => {
-    expect(passwordIssues("Short1")).toContain("At least 12 characters");
+    expect(passwordIssues("Short1")).toContain("At least 10 characters");
   });
 });
 

@@ -1,22 +1,24 @@
 // Rules the mock backend must keep until a real backend replaces it.
 import { beforeEach, describe, expect, it } from "vitest";
-import { mockAuthService as auth, OPEN_SIGN_IN, resetSignInAttempts } from "@/services/mock/auth";
+import { mockAuthService as auth, resetSignInAttempts } from "@/services/mock/auth";
 import { mockEmployeeAdminApi as api } from "@/services/mock/employees";
-import { resetMockBackend, TEST_ADMIN_EMAIL } from "@/services/mock/backend";
+import { DEMO_ADMIN_EMAIL, resetMockBackend } from "@/services/mock/backend";
 import { totpCode, verifyTotp } from "@/services/mock/totp";
 
 const FIRST_ADMIN = {
   firstName: "First",
   lastName: "Administrator",
   email: "first.admin@renda.ca",
-  password: "CorrectHorse42Battery",
+  password: "CorrectHorse42Battery!",
 };
 
+// The one seeded sign-in (user, 2026-12-05): the demo administrator.
+// Its password is the one the user set for this preview.
+const DEMO_ADMIN_PASSWORD = "Password@1";
+
 async function signInAsDemoAdmin() {
-  // Testing mode bootstrap: with OPEN_SIGN_IN on, any credentials sign in
-  // as the ephemeral test administrator, who holds the Administrator role.
-  const res = await auth.login("tester@renda.ca", "anything at all");
-  if (!res.ok) throw new Error("test admin sign-in failed");
+  const res = await auth.login(DEMO_ADMIN_EMAIL, DEMO_ADMIN_PASSWORD);
+  if (!res.ok) throw new Error("demo admin sign-in failed");
   return res.session;
 }
 
@@ -34,61 +36,51 @@ describe("mock auth & employee admin", () => {
     resetSignInAttempts();
   });
 
-  it("open sign-in: any credentials sign in as the ephemeral test administrator", async () => {
-    expect(OPEN_SIGN_IN).toBe(true);
-    const res = await auth.login("anyone@example.com", "any password");
+  it("strict sign-in: only the seeded demo administrator gets in", async () => {
+    const res = await auth.login(DEMO_ADMIN_EMAIL, DEMO_ADMIN_PASSWORD);
     expect(res.ok).toBe(true);
-    if (res.ok) expect(res.session.email).toBe(TEST_ADMIN_EMAIL);
+    if (res.ok) expect(res.session.email).toBe(DEMO_ADMIN_EMAIL);
     const { employee, role } = await auth.getCurrentEmployee();
-    expect(employee?.first_name).toBe("Test");
+    expect(employee?.first_name).toBe("Demo");
     expect(role?.name).toBe("Administrator");
+    await auth.logout();
+    // A wrong password and an unknown email are both refused; there is
+    // no fallback account anymore.
+    expect((await auth.login(DEMO_ADMIN_EMAIL, "wrong password")).ok).toBe(false);
+    expect((await auth.login("anyone@example.com", DEMO_ADMIN_PASSWORD)).ok).toBe(false);
   });
 
-  it("open sign-in never saves the credentials that were typed", async () => {
+  it("failed sign-ins create no account and store nothing that was typed", async () => {
     await auth.login("anyone@example.com", "any password");
-    // Force a tables write (MFA enrolment writes one); the persisted copy
-    // must still hold no trace of the typed email or password, no account
-    // for them, and not even the test administrator itself.
-    await auth.mfa.startEnrollment();
+    await auth.login(DEMO_ADMIN_EMAIL, "any password");
+    await signInAsDemoAdmin();
     const { employees } = await api.getDirectory();
     expect(employees.some((e) => e.email === "anyone@example.com")).toBe(false);
+    expect(employees).toHaveLength(1);
+    // The typed password is never stored anywhere. (The attempted
+    // email does appear as a key in the rate-limit counters; that is
+    // the limiter working as designed, and it holds no credential.)
     for (let i = 0; i < window.localStorage.length; i++) {
-      const key = window.localStorage.key(i)!;
-      const value = window.localStorage.getItem(key) ?? "";
-      expect(value).not.toContain("anyone@example.com");
+      const value = window.localStorage.getItem(window.localStorage.key(i)!) ?? "";
       expect(value).not.toContain("any password");
-      expect(value).not.toContain(TEST_ADMIN_EMAIL);
     }
-    // The test administrator's session is memory-only, never persisted.
-    expect(window.localStorage.getItem("renda-admin-mock-session-v1")).toBeNull();
   });
 
-  it("creates the first Administrator only through one-time setup", async () => {
-    // While open sign-in is on, the setup screen is skipped...
+  it("one-time setup is closed: the seeded administrator already exists", async () => {
     expect(await auth.needsInitialSetup()).toBe(false);
-    // ...but the one-time setup itself still works before any real
-    // account exists, and refuses permanently afterwards.
-    const res = await auth.setupInitialAdmin(FIRST_ADMIN);
-    expect(res.ok).toBe(true);
-    if (res.ok) expect(res.session.email).toBe(FIRST_ADMIN.email);
-    const { role } = await auth.getCurrentEmployee();
-    expect(role?.name).toBe("Administrator");
-    await expect(
-      auth.setupInitialAdmin({ ...FIRST_ADMIN, email: "second@renda.ca" }),
-    ).rejects.toThrow("Setup is already complete");
+    await expect(auth.setupInitialAdmin(FIRST_ADMIN)).rejects.toThrow("Setup is already complete");
   });
 
-  it("open sign-in bypasses failed-attempt limiting, real credentials still win", async () => {
-    await auth.setupInitialAdmin(FIRST_ADMIN);
-    await auth.logout();
+  it("failed attempts rate-limit the email, and the lock refuses even the right password", async () => {
     for (let i = 0; i < 5; i++) {
-      const attempt = await auth.login(FIRST_ADMIN.email, "wrong password");
-      expect(attempt.ok).toBe(true);
-      await auth.logout();
+      const attempt = await auth.login(DEMO_ADMIN_EMAIL, "wrong password");
+      expect(attempt.ok).toBe(false);
     }
-    const real = await auth.login(FIRST_ADMIN.email, FIRST_ADMIN.password);
+    const locked = await auth.login(DEMO_ADMIN_EMAIL, DEMO_ADMIN_PASSWORD);
+    expect(locked).toEqual({ ok: false, error: "rate-limited" });
+    resetSignInAttempts();
+    const real = await auth.login(DEMO_ADMIN_EMAIL, DEMO_ADMIN_PASSWORD);
     expect(real.ok).toBe(true);
-    if (real.ok) expect(real.session.email).toBe(FIRST_ADMIN.email);
   });
 
   it("creates employees as Invitation Pending with a system-generated password they must replace", async () => {
@@ -108,7 +100,7 @@ describe("mock auth & employee admin", () => {
     expect(res.ok && res.session.email).toBe("ada@renda.ca");
     expect((await auth.getCurrentEmployee()).employee?.status).toBe("Invitation Pending");
 
-    await auth.completePasswordSetup("CorrectHorse42Battery");
+    await auth.completePasswordSetup("CorrectHorse42Battery!");
     const me = (await auth.getCurrentEmployee()).employee;
     expect(me?.status).toBe("Active");
     expect(me?.must_change_password).toBe(false);
@@ -126,11 +118,9 @@ describe("mock auth & employee admin", () => {
     await api.updateEmployee({ id: created.id, status: "Suspended" });
     await auth.logout();
     const res = await auth.login("sam@renda.ca", created.temporaryPassword);
-    // Open sign-in lands on the test administrator, never on Sam's own
-    // suspended account.
-    expect(res.ok).toBe(true);
-    if (res.ok) expect(res.session.email).toBe(TEST_ADMIN_EMAIL);
-    expect((await auth.getCurrentEmployee()).employee?.id).not.toBe(created.id);
+    // Strict sign-in: a suspended account is refused outright.
+    expect(res.ok).toBe(false);
+    expect((await auth.getCurrentEmployee()).employee).toBeNull();
   });
 
   it("rejects employee management for roles without employees.manage", async () => {
@@ -144,7 +134,7 @@ describe("mock auth & employee admin", () => {
     });
     await auth.logout();
     await auth.login("kim@renda.ca", created.temporaryPassword);
-    await auth.completePasswordSetup("CorrectHorse42Battery");
+    await auth.completePasswordSetup("CorrectHorse42Battery!");
     await expect(
       api.createEmployee({
         firstName: "X",
@@ -167,7 +157,7 @@ describe("mock auth & employee admin", () => {
     });
     await auth.logout();
     await auth.login("ola@renda.ca", created.temporaryPassword);
-    await auth.completePasswordSetup("CorrectHorse42Battery");
+    await auth.completePasswordSetup("CorrectHorse42Battery!");
     const enrol = await auth.mfa.startEnrollment();
     await auth.mfa.confirmEnrollment(
       enrol.enrollmentId,
@@ -175,7 +165,7 @@ describe("mock auth & employee admin", () => {
     );
     await auth.logout();
 
-    const res = await auth.login("ola@renda.ca", "CorrectHorse42Battery");
+    const res = await auth.login("ola@renda.ca", "CorrectHorse42Battery!");
     expect(res.ok && res.session.mfaRequired).toBe(true);
     await expect(auth.verifyMfa("000000")).rejects.toThrow();
     await auth.verifyMfa(await totpCode(enrol.secret, Math.floor(Date.now() / 30_000)));

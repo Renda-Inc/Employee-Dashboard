@@ -5,11 +5,11 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { mockAuthService as auth, resetSignInAttempts } from "@/services/mock/auth";
 import { mockEmployeeAdminApi as api } from "@/services/mock/employees";
-import { resetMockBackend } from "@/services/mock/backend";
+import { DEMO_ADMIN_EMAIL, resetMockBackend } from "@/services/mock/backend";
 
 async function signInAsDemoAdmin() {
-  const res = await auth.login("tester@renda.ca", "anything at all");
-  if (!res.ok) throw new Error("test admin sign-in failed");
+  const res = await auth.login(DEMO_ADMIN_EMAIL, "Password@1");
+  if (!res.ok) throw new Error("demo admin sign-in failed");
   return res.session;
 }
 
@@ -43,7 +43,7 @@ describe("directory access and role landing pages", () => {
 
     await auth.logout();
     await auth.login("kim@renda.ca", created.temporaryPassword);
-    await auth.completePasswordSetup("CorrectHorse42Battery");
+    await auth.completePasswordSetup("CorrectHorse42Battery!");
 
     const view = await api.getDirectory();
     const me = view.employees.find((e) => e.id === created.id)!;

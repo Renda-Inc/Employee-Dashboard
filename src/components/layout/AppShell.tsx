@@ -77,7 +77,6 @@ const MAIN: NavItem[] = [
   { title: "Overview", to: "/", icon: LayoutDashboard },
   { title: "Analytics", to: "/analytics", icon: ChartColumn, perm: "analytics.view" },
   { title: "Customers", to: "/customers", icon: Users, perm: "customers.view" },
-  { title: "Closure Requests", to: "/closure-requests", icon: UserX, perm: "customers.view" },
   { title: "Onboarding & KYC", to: "/onboarding", icon: ShieldCheck, perm: "kyc.view" },
   { title: "Banking & Accounts", to: "/accounts", icon: Landmark, perm: "accounts.view" },
   { title: "Transactions", to: "/transactions", icon: ArrowLeftRight, perm: "transactions.view" },
@@ -93,6 +92,9 @@ const MAIN: NavItem[] = [
   { title: "Cashback", to: "/cashback", icon: BadgePercent, perm: "transactions.view" },
   { title: "Alfie", to: "/alfie", icon: Sparkles, perm: "alfie.view" },
   { title: "Customer Support", to: "/support", icon: LifeBuoy, perm: "support.view" },
+  // Closure Requests sits at the bottom of the main list, after
+  // Customer Support (user, 2026-12-05).
+  { title: "Closure Requests", to: "/closure-requests", icon: UserX, perm: "customers.view" },
 ];
 const MGMT: NavItem[] = [
   { title: "Employee Management", to: "/employees", icon: UserCog, perm: "employees.view" },
