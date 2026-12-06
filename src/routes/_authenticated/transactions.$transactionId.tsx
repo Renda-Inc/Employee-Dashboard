@@ -176,20 +176,21 @@ function TxnDetail() {
                     sender wants the money back; the recipient decides, and if they return it they
                     send it themselves in the app.
                   </p>
-                  {!transfer.returnRequest && canInv && (
-                    <div className="mt-3">
-                      <ActionDialog
-                        trigger={<Button size="sm">Send return request to recipient</Button>}
-                        title="Send return request notice"
-                        description="This sends the recipient a notice that the sender wants the money back. It does not move any money: admins cannot return an accepted RenPay payment. The recipient decides whether to send it back themselves."
-                        reasonLabel="Why does the sender want it back?"
-                        minReason={5}
-                        onConfirm={(r) => operations.requestTransferReturn(transfer.id, r)}
-                        success="Return request notice sent"
-                        confirmLabel="Send notice"
-                      />
-                    </div>
-                  )}
+                  {(!transfer.returnRequest || transfer.returnRequest.status !== "Requested") &&
+                    canInv && (
+                      <div className="mt-3">
+                        <ActionDialog
+                          trigger={<Button size="sm">Send return request to recipient</Button>}
+                          title="Send return request notice"
+                          description="This sends the recipient a notice that the sender wants the money back. It does not move any money: admins cannot return an accepted RenPay payment. The recipient decides whether to send it back themselves."
+                          reasonLabel="Why does the sender want it back?"
+                          minReason={5}
+                          onConfirm={(r) => operations.requestTransferReturn(transfer.id, r)}
+                          success="Return request notice sent"
+                          confirmLabel="Send notice"
+                        />
+                      </div>
+                    )}
                   {transfer.returnRequest?.status === "Requested" && (
                     <div className="mt-3 space-y-3">
                       <p className="text-[14px]">

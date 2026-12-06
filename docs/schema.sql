@@ -5,8 +5,12 @@
 -- (EmployeeRow, RoleRecord, RoleAssignment, AdminAuditRecord).
 --
 -- Assumptions to adapt for your stack:
---   * `auth.users`, `auth.uid()`, `auth.jwt()` and `auth.mfa_factors` come from a Postgres-backed auth
---     service. Replace them with your own users table / session claims if you use something else.
+--   * Staff authentication is Cognito (settled 2026-11-30), so in production there is no
+--     `auth.uid()` or row-level security: `auth.users`, `auth.uid()`, `auth.jwt()` and
+--     `auth.mfa_factors` below are illustrative of the shape, and permission enforcement
+--     moves to the API layer (`has_permission(...)` becomes a server-side check against
+--     the roles-to-permissions table this file defines). Adapt the auth references to
+--     your Cognito setup; the roles and permission sets themselves are the settled part.
 --   * Row-level security makes these tables read-only to signed-in employees; every write is expected
 --     to go through trusted backend code that first checks `has_permission(...)`.
 --   * Customer, account, card and support records are not modelled here yet; their shapes are in

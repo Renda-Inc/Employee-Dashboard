@@ -131,14 +131,16 @@ export interface OperationsService {
    * never be paid twice. */
   sendClosurePayout(
     customerId: string,
-    input: { payoutEmail: string; securityAnswer?: string },
+    input: { payoutEmail: string; securityAnswer: string },
   ): Promise<void>;
   /** Final step of processing a closure request, whether the customer
    * started it in the app or an employee started it in the admin.
    * Completes only once the payout has been sent in step 2, or
-   * straight away when the balance is zero and there is nothing to
-   * pay out. The closure adopts the step-2 payout and never creates a
-   * second one. One-time: rejects unless the request is still open. */
+   * straight away when nothing is owed (no balance, no accrued
+   * interest, no accrued cashback; a zero balance with unpaid cashback
+   * still needs its step-2 payout). The closure adopts the step-2
+   * payout and never creates a second one. One-time: rejects unless
+   * the request is still open. */
   processClosureRequest(customerId: string): Promise<void>;
   /** Cancels an open closure request without closing the account. */
   cancelClosureRequest(customerId: string, note: string): Promise<void>;

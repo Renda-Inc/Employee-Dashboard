@@ -106,10 +106,15 @@ function ClosureRequestDetail() {
   const live = closureBalanceSnapshot(db.accounts, db.goals, c.id);
   // What the customer is owed is the balances plus the interest and
   // cashback accrued up to the closure (user, 2026-12-05); the payout
-  // pays all of it.
+  // pays all of it. The owed total comes from closurePayableTotal,
+  // the single definition the service itself pays by (audit fix,
+  // 2026-12-05): the snapshot above sums every account regardless of
+  // status and nets negative balances, so a total built from it could
+  // disagree with the money that actually moves.
   const liveInterest = accruedInterest(db.transactions, c.id);
   const liveCashback = accruedCashback(db.cashbackEntries, c.id);
-  const liveOwed = Math.round((live.total + liveInterest + liveCashback) * 100) / 100;
+  const liveOwed = closurePayableTotal(db, c.id);
+  const livePayableBalances = Math.round((liveOwed - liveInterest - liveCashback) * 100) / 100;
   const owedAtRequest =
     Math.round(
       (req.balances.total + (req.interestAccrued ?? 0) + (req.cashbackAccrued ?? 0)) * 100,
@@ -269,7 +274,19 @@ function ClosureRequestDetail() {
         </Panel>
 
         <Panel
-          title={<StepHeading n={1} title="Assign" state={step > 1 ? "done" : "current"} />}
+          title={
+            <StepHeading
+              n={1}
+              title="Assign"
+              state={
+                req.status === "Processed" || (open && step > 1)
+                  ? "done"
+                  : step === 1
+                    ? "current"
+                    : "upcoming"
+              }
+            />
+          }
           bodyClass="pl-[58px]"
         >
           {open && canLifecycle ? (
@@ -336,7 +353,7 @@ function ClosureRequestDetail() {
                     </Button>
                   }
                   title="Cancel closure request"
-                  description="Cancels the request without closing the account, for example when the customer changes their mind. The request stays on the record as cancelled."
+                  description={`Cancels the request without closing the account, for example when the customer changes their mind. The request stays on the record as cancelled.${req.payoutSentAt ? ` The payout of ${fmtMoney(req.payoutAmount ?? 0)} was already sent by Interac${req.payoutReference ? ` (reference ${req.payoutReference})` : ""} and cannot be recalled; cancelling closes only the request, and the amount and reference stay on the record.` : ""}`}
                   reasonLabel="Reason (required)"
                   minReason={5}
                   confirmLabel="Cancel request"
@@ -363,7 +380,13 @@ function ClosureRequestDetail() {
             <StepHeading
               n={2}
               title={zeroBalance && open ? "Payout: none needed" : "Prepare the payout"}
-              state={step > 2 ? "done" : step === 2 ? "current" : "upcoming"}
+              state={
+                req.status === "Processed" || (open && step > 2)
+                  ? "done"
+                  : open && step === 2
+                    ? "current"
+                    : "upcoming"
+              }
             />
           }
           bodyClass="pl-[58px]"
@@ -415,8 +438,7 @@ function ClosureRequestDetail() {
               <KV
                 cols={3}
                 items={[
-                  ["Smart Spend, now", fmtMoney(live.smartSpend)],
-                  ["Sense Save, now", fmtMoney(live.senseSave)],
+                  ["Balances payable, now", fmtMoney(livePayableBalances)],
                   ["Interest accrued, now", fmtMoney(liveInterest)],
                   ["Cashback accrued, now", fmtMoney(liveCashback)],
                   ["Total to pay out, now", fmtMoney(liveOwed)],
@@ -470,7 +492,9 @@ function ClosureRequestDetail() {
                   onConfirm={() =>
                     operations.sendClosurePayout(c.id, {
                       payoutEmail: payoutEmail || req.payoutEmail,
-                      securityAnswer: securityAnswer.trim() || undefined,
+                      // Required by the contract; the service rejects
+                      // an empty answer with the reason why.
+                      securityAnswer: securityAnswer.trim(),
                     })
                   }
                   success="Payout sent by Interac"
@@ -485,7 +509,9 @@ function ClosureRequestDetail() {
             <StepHeading
               n={3}
               title="Complete the closure"
-              state={!open ? "done" : step === 3 ? "current" : "upcoming"}
+              state={
+                req.status === "Processed" ? "done" : open && step === 3 ? "current" : "upcoming"
+              }
             />
           }
           bodyClass="pl-[58px]"

@@ -301,7 +301,7 @@ function CashbackPage() {
           <>
             <SearchInput value={entryQ} onChange={setEntryQ} placeholder="Search accruals..." />
             <span className="flex items-center gap-1.5 text-[13px] text-muted-foreground">
-              <BadgePercent className="size-4" /> Every accrual, newest first: accruing this month,
+              <BadgePercent className="size-4" /> Every accrual, newest first: accruing this week,
               accrued and awaiting payout, or paid.
             </span>
           </>

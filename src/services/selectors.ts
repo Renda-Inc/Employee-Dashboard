@@ -1,7 +1,7 @@
 // Derived views over the shared dataset (queues, notifications, search).
 import { DEFAULT_EMPLOYEE_PREFERENCES, type DB, type EmployeePreferences } from "@/types/models";
 import type { Permission } from "./permissions";
-import { fullName } from "@/lib/format";
+import { dataNow, fullName } from "@/lib/format";
 import { ACTIVATION_FOLLOWUP_DAYS, activationOverdue } from "./rules";
 
 export interface QueueItem {
@@ -84,7 +84,7 @@ export function attentionQueue(db: DB): QueueItem[] {
             ? "Closure being processed"
             : "Closure requested",
         record: fullName(c),
-        detail: `${c.closureRequest.initiatedBy === "Employee" ? "Closure requested by an employee" : "Asked to close from the app"} · reason: ${c.closureRequest.reason} · ${closureSnapshotOwed(c.closureRequest) > 0 ? `$${closureSnapshotOwed(c.closureRequest).toFixed(2)} to pay out to ${c.closureRequest.payoutEmail}` : "nothing to pay out"}${assignee ? ` · assigned to ${assignee.name}` : ""}`,
+        detail: `${c.closureRequest.initiatedBy === "Employee" ? "Closure requested by an employee" : "Asked to close from the app"} · reason: ${c.closureRequest.reason} · ${closureSnapshotOwed(c.closureRequest) > 0 ? `$${closureSnapshotOwed(c.closureRequest).toFixed(2)} owed when requested · payout to ${c.closureRequest.payoutEmail}` : "nothing owed when requested"}${assignee ? ` · assigned to ${assignee.name}` : ""}`,
         at: c.closureRequest.requestedAt,
         action: "Review",
         to: "/closure-requests/$customerId",
@@ -127,12 +127,13 @@ export function attentionQueue(db: DB): QueueItem[] {
         tone: "info",
       });
   }
+  const batchNow = dataNow(db.batches.map((b) => b.submittedAt ?? b.createdAt));
   for (const card of db.cards) {
     if (card.cardStatus !== "In Production") continue;
     const batch = db.batches.find((b) => b.id === card.manufacturingBatchId);
-    if (!activationOverdue(card, batch?.submittedAt ?? null)) continue;
+    if (!activationOverdue(card, batch?.submittedAt ?? null, batchNow)) continue;
     const days = batch?.submittedAt
-      ? Math.floor((Date.now() - new Date(batch.submittedAt).getTime()) / 864e5)
+      ? Math.floor((batchNow - new Date(batch.submittedAt).getTime()) / 864e5)
       : ACTIVATION_FOLLOWUP_DAYS;
     items.push({
       id: `q_act_${card.id}`,
@@ -151,7 +152,11 @@ export function attentionQueue(db: DB): QueueItem[] {
     if (b.status === "Draft" || b.status === "Ready for Submission")
       items.push({
         id: `q_bat_${b.id}`,
-        perm: "cards.view",
+        // The batch pages gate on manufacturing.manage, and queue
+        // items carry the permission of the page they open: a
+        // cards.view holder must never be handed a bell item that
+        // lands on a page they cannot see (audit fix, 2026-12-05).
+        perm: "manufacturing.manage",
         type: b.status === "Draft" ? "Draft manufacturing batch" : "Batch awaiting submission",
         record: b.batchReference,
         detail: `${b.orderCount} orders · ${b.pdfReference ? "PDF generated" : "PDF not generated"}`,

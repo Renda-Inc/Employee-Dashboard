@@ -15,7 +15,8 @@ import type {
   ReplacementReason,
   RestrictionKind,
 } from "@/types/models";
-import { DEFAULT_EMPLOYEE_PREFERENCES } from "@/types/models";
+import { CARD_DESIGNS, DEFAULT_EMPLOYEE_PREFERENCES } from "@/types/models";
+import { dataNow } from "@/lib/format";
 import { getState, resetState, setState } from "./store";
 import {
   EDITABLE_FIELDS,
@@ -45,6 +46,18 @@ import {
 
 let seq = 0;
 const uid = (p: string) => `${p}_${Date.now().toString(36)}${(++seq).toString(36)}`;
+
+/** The dataset's own present for the relative time-window rules,
+ * anchored per domain the way the manufacturing pages anchor to
+ * batch timestamps: billing windows read the newest billing
+ * timestamp, the reactivation window the newest closure. Never the
+ * bare wall clock, so fixed-date demo data does not age out of its
+ * windows (standing audit rule; `dataNow` in src/lib/format.ts). */
+const billingNow = () =>
+  dataNow(
+    getState().subscriptions.flatMap((x) => [x.lastBillingAttemptAt, x.billingOutstandingSince]),
+  );
+const closureNow = () => dataNow(getState().customers.map((c) => c.closure?.closedAt));
 const now = () => new Date().toISOString();
 const name = (c: Customer) => `${c.firstName} ${c.lastName}`;
 
@@ -343,7 +356,11 @@ function liftRestriction(customerId: string, note: string) {
     customerId,
     name(c),
   );
-  if (c.customerStatus !== "Restricted") throw new RuleError("This customer is not restricted.");
+  // Keyed off the restriction record, not the status string: the
+  // record is the source of truth for whether a restriction stands
+  // (and closure clears it, so a closed customer reads as not
+  // restricted here).
+  if (!c.restriction) throw new RuleError("This customer is not restricted.");
   if (note.trim().length < 5) throw new RuleError("A note is required (at least 5 characters).");
   setState((d) => {
     const x = d.customers.find((y) => y.id === customerId)!;
@@ -372,7 +389,7 @@ function liftRestriction(customerId: string, note: string) {
       details: was
         ? `Lifted the ${was.kind.toLowerCase()} (${was.reason}, placed ${fmtDay(was.setAt)}). Customer returns to ${restored}. ${note.trim()}`
         : `Lifted a restriction placed before restriction records existed. ${note.trim()}`,
-      before: { customerStatus: "Restricted" },
+      before: { customerStatus: c.customerStatus },
       after: { customerStatus: restored },
     });
     activity(
@@ -388,9 +405,10 @@ function liftRestriction(customerId: string, note: string) {
 
 /** Sends the customer's payable balances out by Interac e-Transfer and
  * zeroes the accounts: one transfer, one debit transaction per account.
- * Shared by the direct closure (which pays out as it closes) and step 2
- * of closure-request processing (which pays out on its own, before the
- * closure completes in step 3). Returns null when nothing is payable. */
+ * Used by step 2 of closure-request processing (which pays out on its
+ * own, before the closure completes in step 3) and, defensively, by
+ * the closure completion itself if a payable balance somehow remains
+ * unsent at that point. Returns null when nothing is payable. */
 function sendInteracPayout(
   d: DB,
   customerId: string,
@@ -656,9 +674,9 @@ function closeCustomer(
       "A valid Interac email is required to pay out what the customer is owed before closing.",
     );
   // A payout already sent in step 2 of an open closure request is
-  // adopted into the closure record (amount, email, reference), even
-  // when the closure itself is a direct admin close from the profile:
-  // the records must tell one story about the same payment, and the
+  // adopted into the closure record (amount, email, reference): there
+  // is no direct close, closure only completes through a request, and
+  // the records must tell one story about the same payment, so the
   // step-2 reference must never be overwritten with nothing (audit
   // fix, user, 2026-11-28).
   const step2 =
@@ -792,11 +810,16 @@ function closeCustomer(
         resolvedBy: d.currentEmployeeId,
         processingMethod: opts?.processingMethod ?? (paidTotal > 0 ? "Automated" : "None"),
         payoutReference,
-        resolutionNote: step2
-          ? "The payout was already sent in step 2 of this request and is adopted into the closure record."
-          : total > 0
-            ? "Processed from the admin panel: balance paid out by Interac and account closed."
-            : "Processed from the admin panel: no balance to pay out, account closed.",
+        // Keyed off what was actually paid (paidTotal), not the live
+        // balances at completion: after a step-2 payout the balances
+        // are zero, so keying off them misreported every adopted
+        // payout as "no balance to pay out" (audit fix, 2026-12-05).
+        resolutionNote:
+          opts?.payoutAlreadySent || step2
+            ? "The payout was already sent in step 2 of this request and is adopted into the closure record."
+            : paidTotal > 0
+              ? "Processed from the admin panel: balance paid out by Interac and account closed."
+              : "Processed from the admin panel: no balance to pay out, account closed.",
       };
     }
     x.updatedAt = now();
@@ -1129,7 +1152,7 @@ function reactivateCustomer(customerId: string, note: string) {
   );
   if (c.customerStatus !== "Closed" || !c.closure)
     throw new RuleError("Only a closed customer can be reactivated.");
-  if (!reactivationAvailable(c.closure))
+  if (!reactivationAvailable(c.closure, closureNow()))
     throw new RuleError(
       `The ${REACTIVATION_WINDOW_DAYS}-day reactivation window has passed, so this closure is permanent. A returning customer registers a new account with full KYC.`,
     );
@@ -1229,6 +1252,20 @@ function assertNotClosed(c: Customer) {
     );
 }
 
+/** Lifecycle actions that move customerStatus (the KYC and issuance
+ * actions) must not run while a restriction stands: they would
+ * overwrite the Restricted status while the restriction record
+ * remains, orphaning it (the lift keys off the record and restores
+ * the recorded previousStatus, so the record and the status must
+ * never be allowed to disagree). Onboarding pauses until Compliance
+ * lifts the restriction (audit fix, 2026-12-05). */
+function assertNotRestricted(c: Customer) {
+  if (c.restriction)
+    throw new RuleError(
+      "This customer is restricted, so onboarding actions are paused until the restriction is lifted.",
+    );
+}
+
 function escalateKyc(customerId: string, reason: string) {
   const c = getCustomer(customerId);
   authorize(
@@ -1240,6 +1277,7 @@ function escalateKyc(customerId: string, reason: string) {
     name(c),
   );
   assertNotClosed(c);
+  assertNotRestricted(c);
   if (c.kycStatus !== "Pending")
     throw new RuleError("Only pending KYC cases can be escalated to manual review.");
   if (reason.trim().length < 10)
@@ -1283,6 +1321,7 @@ function recordKycDecision(customerId: string, decision: "Approved" | "Failed", 
     name(c),
   );
   assertNotClosed(c);
+  assertNotRestricted(c);
   if (c.kycStatus !== "Under Review")
     throw new RuleError(
       c.kycStatus === "Failed"
@@ -1339,6 +1378,7 @@ function requestKycResubmission(customerId: string) {
     name(c),
   );
   assertNotClosed(c);
+  assertNotRestricted(c);
   if (c.kycStatus !== "Failed")
     throw new RuleError("Resubmission can only be requested for failed KYC checks.");
   setState((d) => {
@@ -1384,6 +1424,7 @@ function requestAccountIssuance(customerId: string) {
     name(c),
   );
   assertNotClosed(c);
+  assertNotRestricted(c);
   if (c.kycStatus !== "Approved")
     throw new RuleError(
       "Accounts cannot be issued because KYC verification has not been approved.",
@@ -1443,6 +1484,7 @@ function simulateIssuanceResult(customerId: string, success: boolean) {
     name(c),
   );
   assertNotClosed(c);
+  assertNotRestricted(c);
   if (c.accountIssuanceStatus !== "Pending")
     throw new RuleError("No issuance request is pending for this customer.");
   setState((d) => {
@@ -1797,6 +1839,32 @@ function reopenAlfieEvent(eventId: string, note: string) {
 
 /* ---------------- Support ---------------- */
 
+/** A record linked to a support case must exist and belong to the
+ * case's customer; a linked transaction also takes
+ * transactions.view. Shared by case creation and by linking to an
+ * existing case, so the two paths can never drift (linkCaseRecord
+ * originally skipped these checks; audit fix, 2026-12-05). */
+function validateCaseLink(customerId: string, link: CaseLink) {
+  const db = getState();
+  if (link.type === "transaction") {
+    const t = db.transactions.find((x) => x.id === link.id);
+    if (!t || t.customerId !== customerId)
+      throw new RuleError("A linked transaction must belong to this customer.");
+    if (!can(currentEmployee().role, "transactions.view"))
+      throw new RuleError("Your role cannot view transactions, so it cannot link one to a case.");
+  } else if (link.type === "card") {
+    const card = db.cards.find((x) => x.id === link.id);
+    if (!card || card.customerId !== customerId)
+      throw new RuleError("A linked card must belong to this customer.");
+  } else if (link.type === "account") {
+    const acct = db.accounts.find((x) => x.id === link.id);
+    if (!acct || acct.customerId !== customerId)
+      throw new RuleError("A linked account must belong to this customer.");
+  } else {
+    throw new RuleError(`Invalid link type: ${link.type}`);
+  }
+}
+
 function createSupportCase(input: {
   customerId: string;
   subject: string;
@@ -1827,29 +1895,9 @@ function createSupportCase(input: {
     "General Inquiry",
   ]);
   oneOf("case priority", input.priority, ["Low", "Normal", "High", "Urgent"]);
-  // Linked records must exist and belong to this customer; a linked
-  // transaction also takes transactions.view, the same boundary as
-  // linking to an existing case.
-  for (const link of input.links ?? []) {
-    const db = getState();
-    if (link.type === "transaction") {
-      const t = db.transactions.find((x) => x.id === link.id);
-      if (!t || t.customerId !== c.id)
-        throw new RuleError("A linked transaction must belong to this customer.");
-      if (!can(currentEmployee().role, "transactions.view"))
-        throw new RuleError("Your role cannot view transactions, so it cannot link one to a case.");
-    } else if (link.type === "card") {
-      const card = db.cards.find((x) => x.id === link.id);
-      if (!card || card.customerId !== c.id)
-        throw new RuleError("A linked card must belong to this customer.");
-    } else if (link.type === "account") {
-      const acct = db.accounts.find((x) => x.id === link.id);
-      if (!acct || acct.customerId !== c.id)
-        throw new RuleError("A linked account must belong to this customer.");
-    } else {
-      throw new RuleError(`Invalid link type: ${link.type}`);
-    }
-  }
+  // Linked records must exist and belong to this customer
+  // (validateCaseLink, shared with linking to an existing case).
+  for (const link of input.links ?? []) validateCaseLink(c.id, link);
   const id = uid("case");
   let ref = "";
   setState((d) => {
@@ -2029,11 +2077,12 @@ function linkCaseRecord(id: string, link: CaseLink) {
     id,
     sc.caseReference,
   );
-  // Linking a transaction exposes transaction data, so it also takes
-  // transactions.view: a role without it (Card Operations, say) cannot
-  // reach transactions through a case it manages (audit fix, 2026-11-29).
-  if (link.type === "transaction" && !can(currentEmployee().role, "transactions.view"))
-    throw new RuleError("Your role cannot view transactions, so it cannot link one to a case.");
+  // The linked record must exist and belong to the case's customer,
+  // exactly as at case creation; validateCaseLink also enforces the
+  // transactions.view boundary for transaction links, so a role
+  // without it (Card Operations, say) cannot reach transactions
+  // through a case it manages (audit fixes, 2026-11-29 and 2026-12-05).
+  validateCaseLink(sc.customerId, link);
   if (sc.links.some((l) => l.type === link.type && l.id === link.id))
     throw new RuleError("That record is already linked to this case.");
   setState((d) => {
@@ -2197,6 +2246,7 @@ function createReplacement(input: {
     card.id,
     `•••• ${card.last4}`,
   );
+  oneOf("card design", input.design, CARD_DESIGNS);
   if (card.cardType !== "Physical")
     throw new RuleError(
       "Replacement manufacturing applies to physical cards only. Virtual cards are reissued by the card processor.",
@@ -2510,7 +2560,7 @@ function recordRenewalAttempt(customerId: string, success: boolean) {
     throw new RuleError(
       "Billing is paused while the customer is restricted. Renewal attempts resume when the restriction is lifted.",
     );
-  if (billingDowngradeDue(sub))
+  if (billingDowngradeDue(sub, billingNow()))
     throw new RuleError(
       "The retry window closed at the new billing date. Downgrade the plan for non-payment instead of recording another attempt.",
     );
@@ -2604,7 +2654,7 @@ function downgradeForNonPayment(customerId: string) {
     );
   if (!sub.billingOutstandingSince)
     throw new RuleError("This subscription has no unpaid Plus fee outstanding.");
-  if (!billingDowngradeDue(sub))
+  if (!billingDowngradeDue(sub, billingNow()))
     throw new RuleError(
       `Retries are still open. The fee has been outstanding since ${fmtDay(sub.billingOutstandingSince)} and the plan downgrades at the new billing date, ${fmtDay(sub.nextBillingDate)}, if it is still unpaid.`,
     );
@@ -2658,6 +2708,7 @@ function recordCardSelection(customerId: string, design: CardDesign) {
     customerId,
     name(c),
   );
+  oneOf("card design", design, CARD_DESIGNS);
   const sub = db.subscriptions.find((s) => s.customerId === customerId);
   if (!sub || sub.plan !== "Plus")
     throw new RuleError("Physical card selection is only available on Renda Plus.");
@@ -3160,47 +3211,54 @@ function runCashbackPayout() {
       ids.push(e.id);
       byCustomer.set(e.customerId, ids);
     }
+    // Credit first, and only then mark entries Paid and count them:
+    // run totals count only amounts actually credited (AGENTS.md),
+    // so a customer whose Smart Spend cannot take the credit (missing
+    // or balance-less) is skipped whole and their entries stay
+    // Accrued for a later run (audit fix, 2026-12-05).
     let total = 0;
+    let paidCustomers = 0;
+    let paidEntries = 0;
     for (const [cid, ids] of byCustomer) {
       const entries = ids
         .map((id) => d.cashbackEntries.find((y) => y.id === id)!)
         .filter((e) => e.status === "Accrued");
       if (!entries.length) continue;
+      const spend = d.accounts.find(
+        (a) =>
+          a.customerId === cid && a.accountType === "Smart Spend" && a.accountStatus !== "Closed",
+      );
+      if (!spend || spend.availableBalance === null) continue;
       const sum = round2(entries.reduce((s, e) => s + e.amount, 0));
-      total = round2(total + sum);
+      spend.availableBalance = round2(spend.availableBalance + sum);
+      if (spend.ledgerBalance !== null) spend.ledgerBalance = round2(spend.ledgerBalance + sum);
+      spend.lastActivity = now();
+      d.transactions.unshift({
+        id: uid("txn"),
+        customerId: cid,
+        accountId: spend.id,
+        transactionReference: `TX-${Math.floor(700000 + Math.random() * 299999)}`,
+        transactionType: "Cashback Payout",
+        description: `Cashback payout for ${periodText}`,
+        direction: "credit",
+        amount: sum,
+        currency: "CAD",
+        status: "Completed",
+        timestamp: now(),
+        completedAt: now(),
+        providerReference: reference,
+        paymentRail: "Internal Ledger",
+        notes: [],
+      });
+      activity(d, cid, "Accounts", `Cashback payout of $${sum.toFixed(2)} for ${periodText}`);
       for (const e of entries) {
         e.status = "Paid";
         e.paidAt = now();
         e.payoutReference = reference;
       }
-      const spend = d.accounts.find(
-        (a) =>
-          a.customerId === cid && a.accountType === "Smart Spend" && a.accountStatus !== "Closed",
-      );
-      if (spend) {
-        if (spend.availableBalance !== null)
-          spend.availableBalance = round2(spend.availableBalance + sum);
-        if (spend.ledgerBalance !== null) spend.ledgerBalance = round2(spend.ledgerBalance + sum);
-        spend.lastActivity = now();
-        d.transactions.unshift({
-          id: uid("txn"),
-          customerId: cid,
-          accountId: spend.id,
-          transactionReference: `TX-${Math.floor(700000 + Math.random() * 299999)}`,
-          transactionType: "Cashback Payout",
-          description: `Cashback payout for ${periodText}`,
-          direction: "credit",
-          amount: sum,
-          currency: "CAD",
-          status: "Completed",
-          timestamp: now(),
-          completedAt: now(),
-          providerReference: reference,
-          paymentRail: "Internal Ledger",
-          notes: [],
-        });
-        activity(d, cid, "Accounts", `Cashback payout of $${sum.toFixed(2)} for ${periodText}`);
-      }
+      total = round2(total + sum);
+      paidCustomers += 1;
+      paidEntries += entries.length;
     }
     d.cashbackPayoutRuns.unshift({
       id: uid("cbr"),
@@ -3208,8 +3266,8 @@ function runCashbackPayout() {
       runAt: now(),
       runBy: d.currentEmployeeId,
       totalAmount: total,
-      customerCount: byCustomer.size,
-      entryCount: due.length,
+      customerCount: paidCustomers,
+      entryCount: paidEntries,
       reference,
     });
     pushAudit(d, {
@@ -3219,7 +3277,7 @@ function runCashbackPayout() {
       entityId: reference,
       entityLabel: `Cashback payout ${reference}`,
       outcome: "Success",
-      details: `Paid $${total.toFixed(2)} to ${byCustomer.size} customers (${due.length} accrued entries for ${periodText}), credited to Smart Spend.`,
+      details: `Paid $${total.toFixed(2)} to ${paidCustomers} customers (${paidEntries} accrued entries for ${periodText}), credited to Smart Spend.`,
     });
   });
 }

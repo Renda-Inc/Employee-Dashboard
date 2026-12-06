@@ -83,29 +83,51 @@ export interface DashboardSummary {
  * demo uses: monthly card spend from completed card purchases,
  * segments from the customer record, plan fees from collected
  * membership transactions. Interchange must come from processor
- * settlement data in production; the demo estimates it at a stated
- * rate and labels it, and the API should carry the estimate flag
- * until settlement data lands. Periods are yyyy-mm strings; the
- * anchor period is the latest month in the response. */
+ * settlement data in production; until it lands, `interchangeEst`
+ * is an estimate at a stated rate and the page labels it as such.
+ * Periods are yyyy-mm strings; the anchor period is the latest month
+ * in the data. This shape mirrors the demo's computed `Analytics`
+ * (src/services/analytics.ts) field for field, because the page is
+ * built against it (reconciled 2026-12-05; an earlier unified
+ * `segments[]` sketch here did not match the page and would not have
+ * dropped in). */
+export interface AnalyticsSegmentRow {
+  key: string;
+  customers: number;
+  spend: number;
+  avgSpend: number;
+  sharePct: number;
+  growthPct: number | null;
+}
+
 export interface AnalyticsSummary {
   anchorPeriod: string;
-  monthlySpend: { period: string; spend: number; transactions: number; customers: number }[];
-  segments: {
-    dimension: "plan" | "province" | "ageBand" | "incomeBand" | "city";
-    key: string;
-    customers: number;
+  anchorLabel: string;
+  monthlySpend: {
+    period: string;
+    label: string;
     spend: number;
-    avgSpend: number;
-    sharePct: number;
-    growthPct: number | null;
+    transactions: number;
+    customers: number;
   }[];
+  spendNow: number;
+  spendDeltaPct: number | null;
+  activeCustomers: number;
+  avgSpendPerActiveCustomer: number;
+  newCustomersThisMonth: number;
+  newCustomersLastMonth: number;
+  byPlan: AnalyticsSegmentRow[];
+  byProvince: AnalyticsSegmentRow[];
+  byAgeBand: AnalyticsSegmentRow[];
+  byIncomeBand: AnalyticsSegmentRow[];
+  topCities: AnalyticsSegmentRow[];
   topMerchants: { merchant: string; spend: number; transactions: number; sharePct: number }[];
-  transactionMix: { type: string; count: number; volume: number; sharePct: number }[];
-  registrations: { period: string; count: number }[];
-  cumulativeCustomers: { period: string; total: number }[];
+  txnMix: { type: string; count: number; volume: number; sharePct: number }[];
+  registrations: { period: string; label: string; count: number }[];
+  cumulativeCustomers: { period: string; label: string; total: number }[];
   balancesHeld: number;
   alfie: {
-    byMonth: { period: string; events: number; resolved: number }[];
+    byMonth: { period: string; label: string; events: number; resolved: number }[];
     total: number;
     open: number;
     resolvedRatePct: number;
@@ -121,12 +143,12 @@ export interface AnalyticsSummary {
     planFeesCollected: number;
     mrr: number;
     activePlus: number;
-    interchange: number;
-    interchangeEstimated: boolean;
+    interchangeEst: number;
     interestPaid: number;
     cashbackAccrued: number;
-    net: number;
+    netModeled: number;
   };
+  insights: string[];
 }
 
 export interface SearchResults {
@@ -154,7 +176,9 @@ export interface OperationsQueries {
   listCards(q: ListQuery & { customerId?: string }): Promise<Page<Card>>;
   /** cards.view */
   listCardOrders(q: ListQuery & { status?: string }): Promise<Page<CardOrder>>;
-  /** cards.view */
+  /** manufacturing.manage (viewing manufacturing takes the manage
+   * permission, not cards.view: Customer Support and Read-Only
+   * Analysts must never see it) */
   listManufacturingBatches(q: ListQuery): Promise<Page<ManufacturingBatch>>;
   /** support.view */
   listSupportCases(q: ListQuery & { status?: string }): Promise<Page<SupportCase>>;
@@ -176,9 +200,17 @@ export interface OperationsQueries {
    * on DashboardSummary. */
   getDashboardSummary(): Promise<DashboardSummary>;
   /** Attention items for the caller's role, already filtered by the
-   * caller's permissions server-side. Rules (14-day card activation
-   * follow-up, 2-day setup follow-up, billing downgrade due, and the
-   * rest) are specified by `attentionQueue` in selectors.ts. */
+   * caller's permissions server-side. The 13 item types and their
+   * rules are specified by `attentionQueue` in selectors.ts: KYC
+   * manual review, KYC awaiting result, account issuance failed,
+   * onboarding blocked; closure requested, closure being processed;
+   * card replacement awaiting batch, card not activated (14 days),
+   * draft manufacturing batch, batch awaiting submission; unassigned
+   * support case, escalated support case, transaction under
+   * investigation. Every type is actionable; passive states (setup
+   * incomplete, Plus retrying or downgrade due, card selection
+   * outstanding) were deliberately removed on 2026-12-05 and must not
+   * be rebuilt as notifications. */
   listAttentionItems(): Promise<AttentionItem[]>;
   /** Global search across entities; each group is only returned when
    * the caller holds that area's view permission. */

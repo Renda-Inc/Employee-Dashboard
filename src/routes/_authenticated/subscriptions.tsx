@@ -8,7 +8,7 @@ import { StatusBadge, PlanBadge } from "@/components/status/StatusBadge";
 import { ActionDialog } from "@/components/dialogs/ActionDialog";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
-import { fmtDate, fmtMoney, fullName, lookup } from "@/lib/format";
+import { dataNow, fmtDate, fmtMoney, fullName, lookup } from "@/lib/format";
 import { billingDowngradeDue, PLAN_PRICES } from "@/services/rules";
 import { MembershipPanel } from "./customers.$customerId";
 import type { Subscription } from "@/types/models";
@@ -29,6 +29,11 @@ export const Route = createFileRoute("/_authenticated/subscriptions")({
 
 function Subscriptions() {
   const db = useDB();
+  // The billing window anchors to the newest billing timestamp in
+  // the data, never the wall clock (standing audit rule).
+  const nowAnchored = dataNow(
+    db.subscriptions.flatMap((x) => [x.lastBillingAttemptAt, x.billingOutstandingSince]),
+  );
   const L = lookup(db);
   const allowed = usePermission("subscriptions.view");
   const canManage = usePermission("subscriptions.manage");
@@ -90,7 +95,7 @@ function Subscriptions() {
           {s.billingOutstandingSince && (
             <span className="text-[12px] text-muted-foreground">
               Attempt {s.billingRetryCount} · unpaid since {fmtDate(s.billingOutstandingSince)} ·{" "}
-              {billingDowngradeDue(s)
+              {billingDowngradeDue(s, nowAnchored)
                 ? "downgrade due"
                 : `downgrades ${fmtDate(s.nextBillingDate)} if unpaid`}
             </span>
@@ -121,7 +126,7 @@ function Subscriptions() {
           return (
             <span className="text-[13px] text-muted-foreground">Billing paused: restricted</span>
           );
-        if (billingDowngradeDue(s))
+        if (billingDowngradeDue(s, nowAnchored))
           return (
             <span onClick={(e) => e.stopPropagation()} className="inline-flex gap-1">
               <ActionDialog
@@ -211,7 +216,8 @@ function Subscriptions() {
             {db.subscriptions.filter((s) => s.billingOutstandingSince).length}
             <span className="text-[13px] font-normal text-muted-foreground">
               {" "}
-              · {db.subscriptions.filter((s) => billingDowngradeDue(s)).length} at downgrade date
+              · {db.subscriptions.filter((s) => billingDowngradeDue(s, nowAnchored)).length} at
+              downgrade date
             </span>
           </div>
         </div>

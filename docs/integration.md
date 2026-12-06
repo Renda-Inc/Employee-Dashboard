@@ -91,9 +91,61 @@ limit 200).
   phone, postal code, income bounds, note and subject caps, settings
   and preference whitelists). Re-enforce the same checks server-side.
 
+## IDs and references
+
+Every ID and reference format in the demo is a **placeholder**. The
+backend defines the real formats at integration, and the panel treats
+every ID and reference as an opaque string, so swapping formats is a
+server-side change behind the one wiring point, `src/services/api.ts`.
+Two decisions from Renda (2026-12-05):
+
+- **User IDs are derived from name combinations** and are already set
+  up in Renda's backend. The demo's public `RND-<digits>` IDs and
+  internal `cus_NNN` IDs are replaced wholesale; nothing in the panel
+  may assume their shape.
+- **Reference formats for RenPay, Interac, general transactions,
+  closure requests and support cases are not decided yet.** The
+  demo's formats stand until the backend sets its own.
+
+What the demo generates today, for orientation only: internal entity
+IDs from one helper (`uid()` in `src/services/actions.ts`; UUIDs via
+`newId()` in the employee mock); employee codes `EMP-<n>` from 1001;
+support cases `SC-<sequential>`; card orders `CO-2026-<sequential>`
+and replacements `RPL-2026-<sequential>`; manufacturing batches
+`MB-<year>-W<week>`; cashback runs `CB-<payout Friday>`; closure
+payout references `INT-<8 digits>` (in production this comes from the
+Interac processor) with transaction references `TR-` / `TX-` /
+`BIL-`; RenPay provider references `RP-<8 digits>` (seed data only;
+the only transfer the demo creates at runtime is the closure payout).
+
+**Do not port the demo's ID mechanics.** The browser demo cuts corners
+that a backend must not inherit:
+
+- Sequential numbers are computed by slicing digits out of existing
+  reference strings (`SC-`, `RPL-2026-`, `CO-2026-` in `actions.ts`).
+  Use database sequences or counters keyed by nothing but themselves.
+- Account and card IDs are derived from the customer ID
+  (`acc_<n>_ss`, in `actions.ts` and the seed), and a masked account
+  identifier and the manufacturing PDF's customer token are derived
+  from customer-ID characters. Server-issue opaque IDs instead;
+  name-derived user IDs break every one of these derivations.
+- Same-week batch suffixes are counted by matching the batch
+  reference's prefix. Count rows, not strings.
+- The demo detects an already-settled closure payout inside
+  `accruedInterest` (`src/services/rules.ts`) by a transaction
+  description prefix ("Account closure payout"). Use a structured
+  marker instead: a transaction type or a link from the interest
+  record to the payout that settled it.
+- One production behaviour the demo simplifies: money or cashback
+  that accrues between a closure's step-2 payout and its step-3
+  completion. The demo marks late accruals Paid against the step-2
+  reference as a backstop; production should compute the payout at
+  completion, or re-check what is owed at step 3 and top it up, so
+  nothing is ever marked paid that was not sent.
+
 ## Permissions
 
-The registry is `src/services/permissions.ts`: 27 permissions, six
+The registry is `src/services/permissions.ts`: 29 permissions, six
 system roles, custom roles allowed. Client-side checks are
 presentation only; the server enforces every read and write. Two
 contract methods are deliberately permissionless because they are
@@ -178,8 +230,9 @@ they are system or webhook events and must not be employee endpoints:
       is public and cannot set security headers (no CSP); the real
       tool needs an authenticated, access-controlled host with a CSP
       and the usual security headers.
-- [x] Open sign-in removed and role switcher removed (both 2026-12-05);
-      demo dataset and `resetDemoData` gone.
+- [x] Open sign-in removed and role switcher removed (both 2026-12-05).
+- [ ] Demo dataset and `resetDemoData` removed at production cutover
+      (both still exist in the preview, fenced as demo-only above).
 - [ ] Real auth per above; audit log retained server-side with the
       demo's coverage (successes and denials).
 - [ ] Money in integer minor units; IDs and processor references

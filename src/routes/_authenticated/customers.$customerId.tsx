@@ -41,7 +41,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { fmtDate, fmtDateTime, fmtMoney, fullName, lookup } from "@/lib/format";
+import { dataNow, fmtDate, fmtDateTime, fmtMoney, fullName, lookup } from "@/lib/format";
 import { CARD_DESIGNS, type CardDesign, type Customer } from "@/types/models";
 
 const TABS = [
@@ -119,6 +119,9 @@ function CustomerProfile() {
   const { tab = "Overview" } = Route.useSearch();
   const navigate = useNavigate();
   const db = useDB();
+  // The reactivation window anchors to the newest closure timestamp
+  // in the data, never the wall clock (standing audit rule).
+  const nowAnchored = dataNow(db.customers.map((x) => x.closure?.closedAt));
   const allowed = usePermission("customers.view");
   const canLifecycle = usePermission("customers.lifecycle");
   const canRestrict = usePermission("customers.restrict");
@@ -320,7 +323,7 @@ function CustomerProfile() {
             {c.customerStatus === "Closed" &&
               c.closure &&
               canHold &&
-              reactivationAvailable(c.closure) && (
+              reactivationAvailable(c.closure, nowAnchored) && (
                 <ActionDialog
                   trigger={<Button size="sm">Reactivate customer</Button>}
                   title="Reactivate customer after appeal"
@@ -469,7 +472,7 @@ function CustomerProfile() {
           ) : (
             <>Balances were zero at closure. </>
           )}
-          {reactivationAvailable(c.closure)
+          {reactivationAvailable(c.closure, nowAnchored)
             ? `Reactivation on appeal is possible until ${fmtDate(new Date(new Date(c.closure.closedAt).getTime() + REACTIVATION_WINDOW_DAYS * 864e5).toISOString())} (Compliance only).`
             : "The reactivation window has passed, so this closure is permanent. A returning customer registers a new account and can reuse the same email and phone, with full KYC again."}
         </div>

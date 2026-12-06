@@ -34,6 +34,7 @@ describe("closure request payout flow", () => {
     await expect(
       localOperations.sendClosurePayout(owen.id, {
         payoutEmail: owen.closureRequest!.payoutEmail,
+        securityAnswer: "",
       }),
     ).rejects.toThrow(/security answer is required/);
 
@@ -54,7 +55,10 @@ describe("closure request payout flow", () => {
 
     // The payout cannot be sent twice.
     await expect(
-      localOperations.sendClosurePayout(owen.id, { payoutEmail: reqMid.payoutEmail }),
+      localOperations.sendClosurePayout(owen.id, {
+        payoutEmail: reqMid.payoutEmail,
+        securityAnswer: "maple-leaf",
+      }),
     ).rejects.toThrow(/already sent/);
 
     await localOperations.processClosureRequest(owen.id);
