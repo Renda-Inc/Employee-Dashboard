@@ -121,6 +121,12 @@ export const ROLE_PERMISSIONS: Record<Role, Permission[]> = {
     "transactions.investigate",
     "subscriptions.view",
     "support.view",
+    // Banking Operations also manages support cases (user decision,
+    // 2026-12-05): a case can only be assigned to a support.manage
+    // holder, and Banking Operations is the team that works account
+    // and transaction problems, so view-only left their cases
+    // unassignable. Card Operations holds it for the same reason.
+    "support.manage",
     "alfie.view",
     "alfie.manage",
   ],

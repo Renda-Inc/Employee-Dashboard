@@ -89,6 +89,22 @@ describe("audit fixes 2026-12-05", () => {
     ).rejects.toThrow(/card design/);
   });
 
+  it("a support case can be assigned to Banking Operations (support.manage granted 2026-12-05)", async () => {
+    asAdmin();
+    const a = getState().customers.find((c) => c.customerStatus === "Active")!;
+    const { id } = await localOperations.createSupportCase({
+      customerId: a.id,
+      subject: "Transfer stuck in pending",
+      message: "Customer's Interac transfer has been pending for two days.",
+      category: "General Inquiry",
+      priority: "Normal",
+    });
+    // emp_05 is Banking Operations: before the grant this assignment
+    // was rejected, because assignees must hold support.manage.
+    await localOperations.updateCase(id, { assignedEmployeeId: "emp_05" });
+    expect(getState().supportCases.find((x) => x.id === id)!.assignedEmployeeId).toBe("emp_05");
+  });
+
   it("the Plus retry window runs on the dataset's clock, not the wall clock", async () => {
     asAdmin();
     // Olivia Thompson's renewal failed 12 days before the demo
